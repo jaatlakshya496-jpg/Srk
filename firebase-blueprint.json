@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized studio administrator record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "owner"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "HaircutDesign": {
+      "title": "HaircutDesign",
+      "description": "Curated haircut design entry in the 70-design studio catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Fade Haircuts",
+            "Classic Haircuts",
+            "Modern Haircuts",
+            "Short Haircuts",
+            "Medium and Long Hair",
+            "Trending and Special Styles",
+            "Beard and Hair Combinations"
+          ]
+        },
+        "description": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "hairType": { "type": "string", "maxLength": 100 },
+        "maintenanceLevel": { "type": "string", "enum": ["Low", "Medium", "High"] },
+        "imageUrl": { "type": "string", "maxLength": 600000 },
+        "imageIsPlaceholder": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "description", "hairType", "maintenanceLevel", "featured", "active", "sortOrder", "updatedAt"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Barber shop grooming service entry with admin-managed INR price and duration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["Haircut", "Beard Styling", "Hair & Beard Combo", "Hair Styling", "Grooming"] },
+        "description": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "durationMinutes": { "type": "number" },
+        "priceInr": { "type": "number" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "description", "active", "sortOrder", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Private customer appointment booking record containing PII.",
+      "type": "object",
+      "properties": {
+        "bookingCode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "serviceId": { "type": "string", "maxLength": 128 },
+        "serviceName": { "type": "string", "maxLength": 120 },
+        "haircutId": { "type": "string", "maxLength": 128 },
+        "haircutName": { "type": "string", "maxLength": 120 },
+        "barberName": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "timeSlot": { "type": "string", "pattern": "^\\d{2}:\\d{2}$", "maxLength": 5 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Completed", "Cancelled", "Rejected"] },
+        "rescheduleRequested": { "type": "boolean" },
+        "rescheduleNote": { "type": "string", "maxLength": 300 },
+        "cancelRequested": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingCode", "slotKey", "customerName", "customerPhone", "serviceId", "serviceName", "haircutName", "barberName", "date", "timeSlot", "status", "createdAt", "updatedAt"]
+    },
+    "BookedSlot": {
+      "title": "BookedSlot",
+      "description": "Non-PII slot lock document preventing double booking.",
+      "type": "object",
+      "properties": {
+        "slotKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "timeSlot": { "type": "string", "pattern": "^\\d{2}:\\d{2}$", "maxLength": 5 },
+        "barberName": { "type": "string", "maxLength": 80 },
+        "bookingCode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotKey", "date", "timeSlot", "barberName", "bookingCode", "createdAt"]
+    },
+    "BookingStatusCard": {
+      "title": "BookingStatusCard",
+      "description": "Non-PII appointment lookup card accessible only by exact bookingCode.",
+      "type": "object",
+      "properties": {
+        "bookingCode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serviceName": { "type": "string", "maxLength": 120 },
+        "haircutName": { "type": "string", "maxLength": 120 },
+        "barberName": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "timeSlot": { "type": "string", "pattern": "^\\d{2}:\\d{2}$", "maxLength": 5 },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Completed", "Cancelled", "Rejected"] },
+        "rescheduleRequested": { "type": "boolean" },
+        "rescheduleNote": { "type": "string", "maxLength": 300 },
+        "cancelRequested": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingCode", "slotKey", "serviceName", "haircutName", "barberName", "date", "timeSlot", "status", "createdAt", "updatedAt"]
+    },
+    "StudioConfig": {
+      "title": "StudioConfig",
+      "description": "Working days, hours, slot rules, barbers, and holidays.",
+      "type": "object",
+      "properties": {
+        "workingDays": { "type": "array" },
+        "openHour": { "type": "string", "maxLength": 5 },
+        "closeHour": { "type": "string", "maxLength": 5 },
+        "slotDurationMinutes": { "type": "number" },
+        "bufferMinutes": { "type": "number" },
+        "barbers": { "type": "array" },
+        "blockedDates": { "type": "array" },
+        "requireAdminApproval": { "type": "boolean" },
+        "allowCustomerReschedule": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workingDays", "openHour", "closeHour", "slotDurationMinutes", "bufferMinutes", "barbers", "blockedDates", "requireAdminApproval", "allowCustomerReschedule", "updatedAt"]
+    },
+    "StudioContent": {
+      "title": "StudioContent",
+      "description": "Admin-editable brand story, address, hours, and studio content.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "heroHeadline": { "type": "string", "maxLength": 160 },
+        "heroIntro": { "type": "string", "maxLength": 400 },
+        "aboutStory": { "type": "string", "maxLength": 2000 },
+        "mission": { "type": "string", "maxLength": 600 },
+        "vision": { "type": "string", "maxLength": 600 },
+        "philosophy": { "type": "string", "maxLength": 600 },
+        "foundingYear": { "type": "string", "maxLength": 40 },
+        "milestones": { "type": "array" },
+        "teamMembers": { "type": "array" },
+        "address": { "type": "string", "maxLength": 300 },
+        "email": { "type": "string", "maxLength": 150 },
+        "openingHoursDisplay": { "type": "string", "maxLength": 200 },
+        "mapEmbedUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["brandName", "tagline", "heroHeadline", "heroIntro", "aboutStory", "mission", "vision", "philosophy", "updatedAt"]
+    },
+    "FaqEntry": {
+      "title": "FaqEntry",
+      "description": "Searchable studio FAQ entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "question": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "answer": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "category": { "type": "string", "maxLength": 60 },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "question", "answer", "category", "sortOrder", "active", "updatedAt"]
+    },
+    "ReviewEntry": {
+      "title": "ReviewEntry",
+      "description": "Admin-verified customer review entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serviceLabel": { "type": "string", "maxLength": 80 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorName", "rating", "comment", "published", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Private customer inquiry submitted from the Contact page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactInfo": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["New", "Reviewed", "Resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "contactInfo", "subject", "message", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin accounts."
+    },
+    "/haircuts/{haircutId}": {
+      "schema": { "$ref": "#/entities/HaircutDesign" },
+      "description": "Publicly readable 70-design haircut catalog managed by admins."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceItem" },
+      "description": "Publicly readable grooming services managed by admins."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private customer appointment records containing PII; admin-only reads and management."
+    },
+    "/booked_slots/{slotKey}": {
+      "schema": { "$ref": "#/entities/BookedSlot" },
+      "description": "Non-PII slot lock collection enforcing atomic double-booking prevention."
+    },
+    "/booking_status/{bookingCode}": {
+      "schema": { "$ref": "#/entities/BookingStatusCard" },
+      "description": "Non-PII booking status receipt accessible by exact bookingCode."
+    },
+    "/studio_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StudioConfig" },
+      "description": "Publicly readable studio availability config and editable content."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "#/entities/FaqEntry" },
+      "description": "Publicly readable studio FAQ entries managed by admins."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReviewEntry" },
+      "description": "Admin-curated genuine customer reviews."
+    },
+    "/contact_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Customer contact inquiries; admin-only reads."
+    }
+  }
+}

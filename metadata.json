@@ -1,0 +1,6 @@
+{
+  "name": "SRKDOST Barber Studio",
+  "description": "Luxury modern barber studio with 70 curated haircut designs, live appointment booking, and personalised styling assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
