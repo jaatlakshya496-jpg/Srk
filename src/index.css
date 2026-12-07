@@ -51,8 +51,40 @@
   animation: whatsapp-pulse 3.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+@keyframes assistant-pulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 8px 24px rgba(199, 164, 106, 0.16);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 12px 28px rgba(199, 164, 106, 0.34);
+  }
+}
+
+.assistant-pulse {
+  animation: assistant-pulse 4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes ai-eye-blink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+.ai-eye-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ai-eye-blink 4.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .whatsapp-pulse {
+  .whatsapp-pulse,
+  .assistant-pulse,
+  .ai-eye-blink {
     animation: none;
   }
   html {

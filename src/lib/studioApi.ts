@@ -140,10 +140,17 @@ export async function fetchHaircuts(): Promise<HaircutDesign[]> {
     const merged = CANONICAL_70_HAIRCUTS.map((canonical) => {
       const override = dbMap.get(canonical.id);
       if (!override) return canonical;
+      const hasCustomOverrideImage = Boolean(
+        override.imageUrl && override.imageUrl.trim() && !override.imageIsPlaceholder
+      );
       return {
         ...canonical,
         ...override,
         id: canonical.id,
+        imageUrl: hasCustomOverrideImage ? override.imageUrl! : canonical.imageUrl,
+        imageIsPlaceholder: hasCustomOverrideImage
+          ? Boolean(override.imageIsPlaceholder)
+          : canonical.imageIsPlaceholder,
         silhouetteProfile: canonical.silhouetteProfile,
       };
     });

@@ -1,8 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquare, Send, X, AlertCircle, Calendar } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { Send, X, AlertCircle, Calendar } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
 import { getWhatsAppUrl } from './WhatsAppButton';
+import { AiFaceAvatar } from './AiFaceAvatar';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -17,6 +19,7 @@ const STARTER_PROMPTS = [
 
 export const AiAssistantWidget: React.FC = () => {
   const { haircuts, services, config, content } = useStudio();
+  const prefersReducedMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -99,33 +102,49 @@ export const AiAssistantWidget: React.FC = () => {
 
   return (
     <>
-      {/* Launcher Button in bottom-left so WhatsApp stays unobstructed bottom-right */}
-      {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Open SRKDOST AI Barber Assistant"
-          className="fixed bottom-5 left-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full border border-[#C7A46A]/60 bg-[#171717]/95 px-4 text-xs font-semibold text-[#F5F5F5] shadow-xl backdrop-blur-md transition-transform duration-200 hover:scale-105 hover:border-[#C7A46A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C7A46A]"
-        >
-          <MessageSquare className="h-4 w-4 text-[#C7A46A]" aria-hidden="true" />
-          <span className="whitespace-nowrap">AI Stylist</span>
-        </button>
-      )}
+      {/* Launcher Button stacked cleanly below WhatsApp at bottom-right */}
+      <AnimatePresence>
+        {!open && (
+          <motion.button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Open SRKDOST AI Barber Assistant"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.94 }}
+            whileHover={prefersReducedMotion ? undefined : { scale: 1.06 }}
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="assistant-pulse fixed right-5 bottom-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full border border-[#C7A46A]/70 bg-[#171717]/95 pr-4 pl-1.5 text-xs font-semibold text-[#F5F5F5] shadow-xl backdrop-blur-md transition-colors duration-200 hover:border-[#C7A46A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C7A46A]"
+          >
+            <AiFaceAvatar size="md" />
+            <span className="whitespace-nowrap">AI Stylist</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       {/* Floating Chat Panel */}
-      {open && (
-        <section
-          aria-label="SRKDOST AI Barber Assistant"
-          className="fixed bottom-5 left-4 z-50 flex h-[480px] max-h-[75vh] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141414] shadow-2xl sm:left-5"
-        >
+      <AnimatePresence>
+        {open && (
+          <motion.section
+            aria-label="SRKDOST AI Barber Assistant"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: 16, scale: 0.96 }}
+            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed right-4 bottom-5 z-[55] flex h-[470px] max-h-[75vh] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141414] shadow-2xl sm:right-5"
+          >
           <header className="flex items-center justify-between border-b border-white/10 bg-[#171717] px-4 py-3">
-            <div>
-              <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
-                SRKDOST AI Barber Assistant
-              </h2>
-              <p className="text-[11px] text-[#A7A7A7]">
-                Style recommendations, services &amp; booking guide
-              </p>
+            <div className="flex items-center gap-3">
+              <AiFaceAvatar size="lg" thinking={loading} />
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
+                  SRKDOST AI Barber Assistant
+                </h2>
+                <p className="text-[11px] text-[#A7A7A7]">
+                  Style recommendations, services &amp; booking guide
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -140,9 +159,12 @@ export const AiAssistantWidget: React.FC = () => {
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-4 text-sm">
             {messages.length === 0 && (
               <div className="space-y-3">
-                <p className="rounded-xl border border-white/10 bg-[#171717] p-3 text-xs leading-relaxed text-[#D4D4D4]">
-                  Namaste! Ask me to recommend one of our 70 haircut designs, explain fade &amp; beard options, or check booking steps.
-                </p>
+                <div className="flex items-start gap-2.5">
+                  <AiFaceAvatar size="sm" className="mt-0.5" />
+                  <p className="rounded-xl border border-white/10 bg-[#171717] p-3 text-xs leading-relaxed text-[#D4D4D4]">
+                    Namaste! Ask me to recommend one of our 70 haircut designs, explain fade &amp; beard options, or check booking steps.
+                  </p>
+                </div>
                 <div className="space-y-2">
                   {STARTER_PROMPTS.map((q) => (
                     <button
@@ -161,10 +183,11 @@ export const AiAssistantWidget: React.FC = () => {
             {messages.map((m, idx) => (
               <div
                 key={idx}
-                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex items-start gap-2 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
+                {m.role === 'assistant' && <AiFaceAvatar size="sm" className="mt-0.5" />}
                 <div
-                  className={`max-w-[85%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
+                  className={`max-w-[82%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                     m.role === 'user'
                       ? 'bg-[#C7A46A] font-medium text-[#101010]'
                       : 'border border-white/10 bg-[#1C1C1C] text-[#F5F5F5]'
@@ -176,7 +199,8 @@ export const AiAssistantWidget: React.FC = () => {
             ))}
 
             {loading && (
-              <div className="flex justify-start">
+              <div className="flex items-start gap-2 justify-start">
+                <AiFaceAvatar size="sm" thinking className="mt-0.5" />
                 <div className="rounded-xl border border-white/10 bg-[#1C1C1C] px-3.5 py-2.5 text-xs text-[#A7A7A7]">
                   Thinking...
                 </div>
@@ -238,8 +262,9 @@ export const AiAssistantWidget: React.FC = () => {
               <Send className="h-4 w-4" />
             </button>
           </form>
-        </section>
-      )}
+        </motion.section>
+        )}
+      </AnimatePresence>
     </>
   );
 };
