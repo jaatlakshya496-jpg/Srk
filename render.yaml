@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: srkdost-barber-studio
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.22.0
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_PASSCODE
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
