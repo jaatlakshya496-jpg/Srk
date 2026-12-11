@@ -7,43 +7,43 @@ export const Footer: React.FC = () => {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="border-t border-white/10 bg-[#0B0B0B] text-[#A7A7A7]">
+    <footer className="border-t border-[#E8DFD1]/10 bg-[#080706] text-[#A89F91]">
       <div className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-4">
           <div className="md:col-span-2">
             <Link
               to="/"
-              className="font-display text-2xl font-bold tracking-wider text-[#F5F5F5]"
+              className="font-display text-2xl font-bold tracking-[0.12em] text-[#F5F1EA] hover:text-[#D4AF6A] transition-colors"
             >
               {content.brandName || 'SRKDOST'}
             </Link>
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-[#A7A7A7]">
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-[#A89F91]">
               {content.tagline || 'Precision Haircuts & Masculine Grooming'}. Explore 70 curated haircut designs and reserve your chair online.
             </p>
           </div>
 
           <div>
-            <h3 className="font-sans text-xs font-semibold tracking-wider text-[#F5F5F5] uppercase">
+            <h2 className="font-sans text-xs font-semibold tracking-wider text-[#D4AF6A] uppercase">
               Studio
-            </h3>
+            </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/haircuts" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/haircuts" className="hover:text-[#D4AF6A] transition-colors">
                   70 Haircut Designs
                 </Link>
               </li>
               <li>
-                <Link to="/services" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/services" className="hover:text-[#D4AF6A] transition-colors">
                   Services &amp; Pricing
                 </Link>
               </li>
               <li>
-                <Link to="/book" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/book" className="hover:text-[#D4AF6A] transition-colors">
                   Book Appointment
                 </Link>
               </li>
               <li>
-                <Link to="/about" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/about" className="hover:text-[#D4AF6A] transition-colors">
                   About SRKDOST
                 </Link>
               </li>
@@ -51,45 +51,45 @@ export const Footer: React.FC = () => {
           </div>
 
           <div>
-            <h3 className="font-sans text-xs font-semibold tracking-wider text-[#F5F5F5] uppercase">
+            <h2 className="font-sans text-xs font-semibold tracking-wider text-[#D4AF6A] uppercase">
               Support &amp; Info
-            </h3>
+            </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/faq" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/faq" className="hover:text-[#D4AF6A] transition-colors">
                   Frequently Asked Questions
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/contact" className="hover:text-[#D4AF6A] transition-colors">
                   Contact Studio
                 </Link>
               </li>
               <li>
-                <Link to="/admin" className="hover:text-[#C7A46A] transition-colors">
+                <Link to="/admin" rel="nofollow" className="hover:text-[#D4AF6A] transition-colors">
                   Admin Portal
                 </Link>
               </li>
               {content.openingHoursDisplay && (
-                <li className="pt-1 text-xs text-[#A7A7A7]">
+                <li className="pt-1 text-xs text-[#A89F91]">
                   Hours: {content.openingHoursDisplay}
                 </li>
               )}
               {content.address && (
-                <li className="text-xs text-[#A7A7A7]">{content.address}</li>
+                <li className="text-xs text-[#A89F91]">{content.address}</li>
               )}
               {content.email && (
-                <li className="text-xs text-[#A7A7A7]">{content.email}</li>
+                <li className="text-xs text-[#A89F91]">{content.email}</li>
               )}
             </ul>
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-6 text-xs sm:flex-row sm:items-center">
+        <div className="mt-10 flex flex-col items-start justify-between gap-4 border-t border-[#E8DFD1]/10 pt-6 text-xs sm:flex-row sm:items-center">
           <p>
             © {currentYear} {content.brandName || 'SRKDOST'} Barber Studio. All rights reserved.
           </p>
-          <p className="text-[#A7A7A7]">
+          <p className="text-[#A89F91]">
             Need a quick answer? Tap the WhatsApp icon or open the AI Barber Assistant.
           </p>
         </div>

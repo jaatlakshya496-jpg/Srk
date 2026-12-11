@@ -58,7 +58,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const refreshPublicData = useCallback(async () => {
     try {
-      const [h, s, cfg, cnt, fq, rev] = await Promise.all([
+      const results = await Promise.allSettled([
         fetchHaircuts(),
         fetchServices(),
         fetchStudioConfig(),
@@ -66,12 +66,16 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchFaqs(),
         fetchReviews(false),
       ]);
-      setHaircuts(h);
-      setServices(s);
-      setConfig(cfg);
-      setContent(cnt);
-      setFaqs(fq);
-      setReviews(rev);
+      if (results[0].status === 'fulfilled') setHaircuts(results[0].value);
+      if (results[1].status === 'fulfilled') setServices(results[1].value);
+      if (results[2].status === 'fulfilled') setConfig(results[2].value);
+      if (results[3].status === 'fulfilled') setContent(results[3].value);
+      if (results[4].status === 'fulfilled') setFaqs(results[4].value);
+      if (results[5].status === 'fulfilled') setReviews(results[5].value);
+      const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (rejected.length > 0) {
+        console.error('Some studio collections failed to load:', rejected.map((r) => r.reason));
+      }
     } catch (err) {
       console.error('Failed loading studio data:', err);
     } finally {
@@ -87,7 +91,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser && currentUser.emailVerified) {
-        if (currentUser.email === 'maliklakshya30@gmail.com') {
+        if (currentUser.email?.toLowerCase() === 'maliklakshya30@gmail.com') {
           setIsAdmin(true);
         } else {
           try {
@@ -106,6 +110,7 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const signInAdmin = useCallback(async () => {
+    googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
     await signInWithPopup(auth, googleAuthProvider);
   }, []);
 

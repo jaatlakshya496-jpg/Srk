@@ -250,6 +250,10 @@
     "/contact_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ContactMessage" },
       "description": "Customer contact inquiries; admin-only reads."
+    },
+    "/admin_security/{docId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only security metadata when Admin SDK service account is configured; client access strictly denied."
     }
   }
 }

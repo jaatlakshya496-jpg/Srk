@@ -21,7 +21,7 @@ export const WhatsAppButton: React.FC = () => {
       initial={prefersReducedMotion ? false : { opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-      className="whatsapp-pulse fixed right-5 bottom-20 z-[45] flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform duration-200 hover:scale-110 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C7A46A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#101010]"
+      className="whatsapp-pulse fixed right-5 bottom-20 z-[45] flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform duration-200 hover:scale-110 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF6A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C0B0A]"
     >
       {/* Official WhatsApp SVG mark */}
       <svg

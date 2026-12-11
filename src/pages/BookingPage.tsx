@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CalendarCheck2, CheckCircle2, Clock, Search, AlertCircle } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
+import { getFriendlyErrorMessage } from '../lib/firebase';
+import { SeoHead } from '../components/SeoHead';
 import {
   computeTimeSlotsForDate,
   createAtomicBooking,
@@ -40,7 +42,9 @@ export const BookingPage: React.FC = () => {
 
   const [bookedSlots, setBookedSlots] = useState<BookedSlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotsError, setSlotsError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submitGuardRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedReceipt, setConfirmedReceipt] = useState<BookingStatusCard | null>(null);
 
@@ -51,6 +55,7 @@ export const BookingPage: React.FC = () => {
   const [lookupResult, setLookupResult] = useState<BookingStatusCard | null>(null);
   const [changeNote, setChangeNote] = useState('');
   const [changeSubmitted, setChangeSubmitted] = useState('');
+  const [changeRequestLoading, setChangeRequestLoading] = useState(false);
 
   useEffect(() => {
     const styleParam = searchParams.get('style');
@@ -70,8 +75,25 @@ export const BookingPage: React.FC = () => {
     }
 
     if (codeParam) {
+      const normalizedCode = codeParam.trim().toUpperCase();
       setMode('lookup');
-      setLookupCode(codeParam);
+      setLookupCode(normalizedCode);
+      setLookupLoading(true);
+      setLookupError('');
+      void lookupBookingStatus(normalizedCode)
+        .then((res) => {
+          if (res) {
+            setLookupResult(res);
+          } else {
+            setLookupError('No booking found matching that Booking ID.');
+          }
+        })
+        .catch((err) => {
+          setLookupError(getFriendlyErrorMessage(err, 'Unable to check booking details right now.'));
+        })
+        .finally(() => {
+          setLookupLoading(false);
+        });
     }
   }, [searchParams, activeHaircuts, activeServices, selectedHaircutId, selectedServiceId]);
 
@@ -86,6 +108,7 @@ export const BookingPage: React.FC = () => {
     async function loadSlots() {
       if (!date) return;
       setLoadingSlots(true);
+      setSlotsError('');
       try {
         const slots = await fetchBookedSlotsForDate(date);
         if (!cancelled) {
@@ -93,7 +116,11 @@ export const BookingPage: React.FC = () => {
           setSelectedTimeSlot('');
         }
       } catch (err) {
-        console.error(err);
+        if (!cancelled) {
+          setSlotsError(
+            getFriendlyErrorMessage(err, 'Unable to load available time slots for this date.')
+          );
+        }
       } finally {
         if (!cancelled) setLoadingSlots(false);
       }
@@ -115,6 +142,7 @@ export const BookingPage: React.FC = () => {
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitGuardRef.current || submitting) return;
     setErrorMsg('');
 
     if (customerName.trim().length < 2) {
@@ -138,7 +166,12 @@ export const BookingPage: React.FC = () => {
       setErrorMsg('Please select an available time slot.');
       return;
     }
+    if (!date || date < todayIsoDate()) {
+      setErrorMsg('Please select today or a future appointment date.');
+      return;
+    }
 
+    submitGuardRef.current = true;
     setSubmitting(true);
     try {
       const receipt = await createAtomicBooking({
@@ -155,13 +188,25 @@ export const BookingPage: React.FC = () => {
         requireAdminApproval: config.requireAdminApproval,
       });
       setConfirmedReceipt(receipt);
-      const updatedSlots = await fetchBookedSlotsForDate(date);
-      setBookedSlots(updatedSlots);
+      try {
+        const updatedSlots = await fetchBookedSlotsForDate(date);
+        setBookedSlots(updatedSlots);
+      } catch {
+        // Non-blocking refresh after booking already succeeded
+      }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Could not complete booking. Please try another slot.'
+        getFriendlyErrorMessage(err, 'Could not complete booking. Please try another slot.')
       );
+      try {
+        const updatedSlots = await fetchBookedSlotsForDate(date);
+        setBookedSlots(updatedSlots);
+        setSelectedTimeSlot('');
+      } catch {
+        // ignore refresh failure
+      }
     } finally {
+      submitGuardRef.current = false;
       setSubmitting(false);
     }
   };
@@ -183,16 +228,17 @@ export const BookingPage: React.FC = () => {
       } else {
         setLookupResult(result);
       }
-    } catch {
-      setLookupError('Unable to check booking details right now.');
+    } catch (err) {
+      setLookupError(getFriendlyErrorMessage(err, 'Unable to check booking details right now.'));
     } finally {
       setLookupLoading(false);
     }
   };
 
   const handleChangeRequest = async (type: 'cancel' | 'reschedule') => {
-    if (!lookupResult) return;
+    if (!lookupResult || changeRequestLoading) return;
     setLookupError('');
+    setChangeRequestLoading(true);
     try {
       await submitBookingChangeRequest(lookupResult.bookingCode, type, changeNote);
       const refreshed = await lookupBookingStatus(lookupResult.bookingCode);
@@ -203,8 +249,12 @@ export const BookingPage: React.FC = () => {
           : 'Reschedule request recorded. Our studio team will follow up to confirm your new time.'
       );
       setChangeNote('');
-    } catch {
-      setLookupError('Could not submit request. Please try again or use WhatsApp.');
+    } catch (err) {
+      setLookupError(
+        getFriendlyErrorMessage(err, 'Could not submit request. Please try again or use WhatsApp.')
+      );
+    } finally {
+      setChangeRequestLoading(false);
     }
   };
 
@@ -216,24 +266,38 @@ export const BookingPage: React.FC = () => {
   };
 
   return (
-    <main className="min-h-screen bg-[#101010] py-14 text-[#F5F5F5]">
+    <main className="min-h-screen bg-[#0C0B0A] py-14 text-[#F5F1EA]">
+      <SeoHead
+        title={
+          mode === 'lookup'
+            ? 'Check Booking Status | SRKDOST Barber Studio'
+            : 'Book Haircut & Beard Appointment Online | SRKDOST'
+        }
+        description="Reserve your barber chair online at SRKDOST Barber Studio. Choose your haircut style, preferred barber, date, and live available time slot."
+        canonicalPath="/book"
+        noindex={mode === 'lookup' || Boolean(confirmedReceipt)}
+        breadcrumbs={[
+          { name: 'Home', path: '/' },
+          { name: 'Book Appointment', path: '/book' },
+        ]}
+      />
       <div className="mx-auto max-w-[1100px] px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-end">
+        <div className="flex flex-col justify-between gap-4 border-b border-[#E8DFD1]/10 pb-6 sm:flex-row sm:items-end">
           <div>
-            <p className="text-xs font-semibold tracking-[0.2em] text-[#C7A46A] uppercase">
+            <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
               Online Chair Reservation
             </p>
-            <h1 className="mt-2 font-display text-4xl font-bold tracking-tight text-[#F5F5F5]">
+            <h1 className="mt-2 font-display text-4xl font-bold tracking-tight text-[#F5F1EA]">
               Book Your Appointment
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#171717] p-1">
+          <div className="flex items-center gap-2 rounded-lg border border-[#E8DFD1]/10 bg-[#141210] p-1">
             <button
               type="button"
               onClick={() => setMode('book')}
               className={`rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-                mode === 'book' ? 'bg-[#C7A46A] text-[#101010]' : 'text-[#A7A7A7] hover:text-[#F5F5F5]'
+                mode === 'book' ? 'bg-[#D4AF6A] text-[#0C0B0A]' : 'text-[#A89F91] hover:text-[#F5F1EA]'
               }`}
             >
               New Appointment
@@ -242,7 +306,7 @@ export const BookingPage: React.FC = () => {
               type="button"
               onClick={() => setMode('lookup')}
               className={`rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-                mode === 'lookup' ? 'bg-[#C7A46A] text-[#101010]' : 'text-[#A7A7A7] hover:text-[#F5F5F5]'
+                mode === 'lookup' ? 'bg-[#D4AF6A] text-[#0C0B0A]' : 'text-[#A89F91] hover:text-[#F5F1EA]'
               }`}
             >
               View Booking Details
@@ -251,11 +315,11 @@ export const BookingPage: React.FC = () => {
         </div>
 
         {mode === 'lookup' ? (
-          <section className="mx-auto mt-10 max-w-2xl rounded-2xl border border-white/10 bg-[#171717] p-6 sm:p-8">
-            <h2 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+          <section className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 sm:p-8">
+            <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
               Check Booking Status
             </h2>
-            <p className="mt-2 text-sm text-[#A7A7A7]">
+            <p className="mt-2 text-sm text-[#A89F91]">
               Enter the unique Booking ID shown on your reservation receipt to view status or request changes.
             </p>
 
@@ -266,12 +330,12 @@ export const BookingPage: React.FC = () => {
                 onChange={(e) => setLookupCode(e.target.value.toUpperCase())}
                 placeholder="Enter Booking ID (e.g. SRK-7K9P2M)"
                 aria-label="Booking ID"
-                className="flex-1 rounded-lg border border-white/15 bg-[#101010] px-4 py-3 font-mono text-sm text-[#F5F5F5] placeholder-[#A7A7A7] focus:border-[#C7A46A] focus:outline-none"
+                className="flex-1 rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-4 py-3 font-mono text-sm text-[#F5F1EA] placeholder-[#A89F91] focus:border-[#D4AF6A] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={lookupLoading}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#C7A46A] px-6 py-3 text-sm font-semibold text-[#101010] hover:bg-[#D4B47E] disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585] disabled:opacity-60"
               >
                 <Search className="h-4 w-4" aria-hidden="true" />
                 {lookupLoading ? 'Checking...' : 'Find Booking'}
@@ -286,38 +350,38 @@ export const BookingPage: React.FC = () => {
             )}
 
             {lookupResult && (
-              <div className="mt-8 border-t border-white/10 pt-6">
+              <div className="mt-8 border-t border-[#E8DFD1]/10 pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs text-[#A7A7A7]">Booking ID</p>
-                    <p className="font-mono text-xl font-semibold text-[#C7A46A]">
+                    <p className="text-xs text-[#A89F91]">Booking ID</p>
+                    <p className="font-mono text-xl font-semibold text-[#D4AF6A]">
                       {lookupResult.bookingCode}
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs text-[#A7A7A7]">Current Status</p>
-                    <p className="text-sm font-semibold text-[#F5F5F5]">{lookupResult.status}</p>
+                    <p className="text-xs text-[#A89F91]">Current Status</p>
+                    <p className="text-sm font-semibold text-[#F5F1EA]">{lookupResult.status}</p>
                   </div>
                 </div>
 
                 <dl className="mt-6 grid gap-4 sm:grid-cols-2 text-sm">
                   <div>
-                    <dt className="text-xs text-[#A7A7A7]">Service</dt>
-                    <dd className="mt-0.5 font-medium text-[#F5F5F5]">{lookupResult.serviceName}</dd>
+                    <dt className="text-xs text-[#A89F91]">Service</dt>
+                    <dd className="mt-0.5 font-medium text-[#F5F1EA]">{lookupResult.serviceName}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[#A7A7A7]">Haircut Design</dt>
-                    <dd className="mt-0.5 font-medium text-[#F5F5F5]">{lookupResult.haircutName}</dd>
+                    <dt className="text-xs text-[#A89F91]">Haircut Design</dt>
+                    <dd className="mt-0.5 font-medium text-[#F5F1EA]">{lookupResult.haircutName}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[#A7A7A7]">Date &amp; Time</dt>
-                    <dd className="mt-0.5 font-mono tabular-nums text-[#F5F5F5]">
+                    <dt className="text-xs text-[#A89F91]">Date &amp; Time</dt>
+                    <dd className="mt-0.5 font-mono tabular-nums text-[#F5F1EA]">
                       {lookupResult.date} · {lookupResult.timeSlot}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-[#A7A7A7]">Barber</dt>
-                    <dd className="mt-0.5 font-medium text-[#F5F5F5]">{lookupResult.barberName}</dd>
+                    <dt className="text-xs text-[#A89F91]">Barber</dt>
+                    <dd className="mt-0.5 font-medium text-[#F5F1EA]">{lookupResult.barberName}</dd>
                   </div>
                 </dl>
 
@@ -338,8 +402,8 @@ export const BookingPage: React.FC = () => {
 
                 {config.allowCustomerReschedule &&
                   (lookupResult.status === 'Pending' || lookupResult.status === 'Confirmed') && (
-                    <div className="mt-6 border-t border-white/10 pt-5">
-                      <label className="block text-xs font-medium text-[#A7A7A7]">
+                    <div className="mt-6 border-t border-[#E8DFD1]/10 pt-5">
+                      <label className="block text-xs font-medium text-[#A89F91]">
                         Optional Preferred New Time or Reason
                       </label>
                       <input
@@ -348,22 +412,24 @@ export const BookingPage: React.FC = () => {
                         onChange={(e) => setChangeNote(e.target.value)}
                         maxLength={250}
                         placeholder="e.g., Move to tomorrow evening 18:00"
-                        className="mt-2 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] placeholder-[#A7A7A7] focus:border-[#C7A46A] focus:outline-none"
+                        className="mt-2 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] placeholder-[#A89F91] focus:border-[#D4AF6A] focus:outline-none"
                       />
                       <div className="mt-4 flex flex-wrap gap-3">
                         <button
                           type="button"
+                          disabled={changeRequestLoading}
                           onClick={() => void handleChangeRequest('reschedule')}
-                          className="rounded-lg border border-[#C7A46A] px-4 py-2 text-xs font-semibold text-[#C7A46A] hover:bg-[#C7A46A] hover:text-[#101010]"
+                          className="rounded-lg border border-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#D4AF6A] hover:bg-[#D4AF6A] hover:text-[#0C0B0A] disabled:opacity-50"
                         >
-                          Request Reschedule
+                          {changeRequestLoading ? 'Submitting...' : 'Request Reschedule'}
                         </button>
                         <button
                           type="button"
+                          disabled={changeRequestLoading}
                           onClick={() => void handleChangeRequest('cancel')}
-                          className="rounded-lg border border-red-400/50 px-4 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/15"
+                          className="rounded-lg border border-red-400/50 px-4 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/15 disabled:opacity-50"
                         >
-                          Request Cancellation
+                          {changeRequestLoading ? 'Submitting...' : 'Request Cancellation'}
                         </button>
                       </div>
                     </div>
@@ -372,8 +438,8 @@ export const BookingPage: React.FC = () => {
             )}
           </section>
         ) : confirmedReceipt ? (
-          <section className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#C7A46A]/40 bg-[#171717] p-8">
-            <div className="flex items-center gap-3 text-[#C7A46A]">
+          <section className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#D4AF6A]/40 bg-[#141210] p-8">
+            <div className="flex items-center gap-3 text-[#D4AF6A]">
               {confirmedReceipt.status === 'Confirmed' ? (
                 <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
               ) : (
@@ -383,7 +449,7 @@ export const BookingPage: React.FC = () => {
                 <p className="text-xs font-semibold tracking-wider uppercase">
                   Status: {confirmedReceipt.status}
                 </p>
-                <h2 className="font-display text-3xl font-bold text-[#F5F5F5]">
+                <h2 className="font-display text-3xl font-bold text-[#F5F1EA]">
                   {confirmedReceipt.status === 'Confirmed'
                     ? 'Your Appointment Is Booked!'
                     : 'Booking Request Received'}
@@ -391,37 +457,37 @@ export const BookingPage: React.FC = () => {
               </div>
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-[#A7A7A7]">
+            <p className="mt-4 text-sm leading-relaxed text-[#A89F91]">
               {confirmedReceipt.status === 'Confirmed'
                 ? 'Your appointment has been successfully confirmed in our schedule.'
                 : 'Your slot is reserved and your request has been saved in our database. Our studio team will confirm it shortly.'}
             </p>
 
-            <div className="mt-6 rounded-xl border border-white/10 bg-[#101010] p-5">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <span className="text-xs text-[#A7A7A7]">Unique Booking ID</span>
-                <span className="font-mono text-lg font-semibold text-[#C7A46A]">
+            <div className="mt-6 rounded-xl border border-[#E8DFD1]/10 bg-[#0C0B0A] p-5">
+              <div className="flex items-center justify-between border-b border-[#E8DFD1]/10 pb-3">
+                <span className="text-xs text-[#A89F91]">Unique Booking ID</span>
+                <span className="font-mono text-lg font-semibold text-[#D4AF6A]">
                   {confirmedReceipt.bookingCode}
                 </span>
               </div>
               <dl className="mt-4 grid gap-3 sm:grid-cols-2 text-sm">
                 <div>
-                  <dt className="text-xs text-[#A7A7A7]">Selected Service</dt>
-                  <dd className="font-medium text-[#F5F5F5]">{confirmedReceipt.serviceName}</dd>
+                  <dt className="text-xs text-[#A89F91]">Selected Service</dt>
+                  <dd className="font-medium text-[#F5F1EA]">{confirmedReceipt.serviceName}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-[#A7A7A7]">Haircut Design</dt>
-                  <dd className="font-medium text-[#F5F5F5]">{confirmedReceipt.haircutName}</dd>
+                  <dt className="text-xs text-[#A89F91]">Haircut Design</dt>
+                  <dd className="font-medium text-[#F5F1EA]">{confirmedReceipt.haircutName}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-[#A7A7A7]">Date &amp; Time</dt>
-                  <dd className="font-mono tabular-nums text-[#F5F5F5]">
+                  <dt className="text-xs text-[#A89F91]">Date &amp; Time</dt>
+                  <dd className="font-mono tabular-nums text-[#F5F1EA]">
                     {confirmedReceipt.date} · {confirmedReceipt.timeSlot}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-[#A7A7A7]">Barber</dt>
-                  <dd className="font-medium text-[#F5F5F5]">{confirmedReceipt.barberName}</dd>
+                  <dt className="text-xs text-[#A89F91]">Barber</dt>
+                  <dd className="font-medium text-[#F5F1EA]">{confirmedReceipt.barberName}</dd>
                 </div>
               </dl>
             </div>
@@ -434,20 +500,20 @@ export const BookingPage: React.FC = () => {
                   setLookupResult(confirmedReceipt);
                   setMode('lookup');
                 }}
-                className="rounded-lg border border-[#C7A46A] px-5 py-2.5 text-sm font-semibold text-[#C7A46A] hover:bg-[#C7A46A] hover:text-[#101010]"
+                className="rounded-lg border border-[#D4AF6A] px-5 py-2.5 text-sm font-semibold text-[#D4AF6A] hover:bg-[#D4AF6A] hover:text-[#0C0B0A]"
               >
                 View Booking Details
               </button>
               <button
                 type="button"
                 onClick={resetFormForNewBooking}
-                className="rounded-lg bg-[#C7A46A] px-5 py-2.5 text-sm font-semibold text-[#101010] hover:bg-[#D4B47E]"
+                className="rounded-lg bg-[#D4AF6A] px-5 py-2.5 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
               >
                 Book Another Appointment
               </button>
               <Link
                 to="/"
-                className="rounded-lg border border-white/15 px-5 py-2.5 text-sm font-medium text-[#A7A7A7] hover:text-[#F5F5F5]"
+                className="rounded-lg border border-[#E8DFD1]/15 px-5 py-2.5 text-sm font-medium text-[#A89F91] hover:text-[#F5F1EA]"
               >
                 Back to Home
               </Link>
@@ -457,13 +523,13 @@ export const BookingPage: React.FC = () => {
           <form onSubmit={handleBookingSubmit} className="mt-10 grid gap-8 lg:grid-cols-12">
             {/* Form Fields */}
             <div className="space-y-6 lg:col-span-7">
-              <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-                <h2 className="font-display text-xl font-semibold text-[#F5F5F5]">
+              <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
                   01. Your Details
                 </h2>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="customerName" className="block text-xs font-medium text-[#A7A7A7]">
+                    <label htmlFor="customerName" className="block text-xs font-medium text-[#A89F91]">
                       Customer Name *
                     </label>
                     <input
@@ -473,11 +539,11 @@ export const BookingPage: React.FC = () => {
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="Full name"
-                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] placeholder-[#A7A7A7]/60 focus:border-[#C7A46A] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] placeholder-[#A89F91]/60 focus:border-[#D4AF6A] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="customerPhone" className="block text-xs font-medium text-[#A7A7A7]">
+                    <label htmlFor="customerPhone" className="block text-xs font-medium text-[#A89F91]">
                       Mobile Number *
                     </label>
                     <input
@@ -487,26 +553,26 @@ export const BookingPage: React.FC = () => {
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       placeholder="10-digit mobile number"
-                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 font-mono text-sm text-[#F5F5F5] placeholder-[#A7A7A7]/60 focus:border-[#C7A46A] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F5F1EA] placeholder-[#A89F91]/60 focus:border-[#D4AF6A] focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-                <h2 className="font-display text-xl font-semibold text-[#F5F5F5]">
+              <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
                   02. Service &amp; Haircut Style
                 </h2>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="serviceSelect" className="block text-xs font-medium text-[#A7A7A7]">
+                    <label htmlFor="serviceSelect" className="block text-xs font-medium text-[#A89F91]">
                       Selected Service *
                     </label>
                     <select
                       id="serviceSelect"
                       value={selectedServiceId}
                       onChange={(e) => setSelectedServiceId(e.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                     >
                       {activeServices.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -518,14 +584,14 @@ export const BookingPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label htmlFor="haircutSelect" className="block text-xs font-medium text-[#A7A7A7]">
+                    <label htmlFor="haircutSelect" className="block text-xs font-medium text-[#A89F91]">
                       Selected Haircut Design *
                     </label>
                     <select
                       id="haircutSelect"
                       value={selectedHaircutId}
                       onChange={(e) => setSelectedHaircutId(e.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                     >
                       {activeHaircuts.map((h) => (
                         <option key={h.id} value={h.id}>
@@ -538,14 +604,14 @@ export const BookingPage: React.FC = () => {
 
                 {barbers.length > 1 && (
                   <div className="mt-4">
-                    <label htmlFor="barberSelect" className="block text-xs font-medium text-[#A7A7A7]">
+                    <label htmlFor="barberSelect" className="block text-xs font-medium text-[#A89F91]">
                       Preferred Barber
                     </label>
                     <select
                       id="barberSelect"
                       value={selectedBarber}
                       onChange={(e) => setSelectedBarber(e.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                      className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                     >
                       {barbers.map((b) => (
                         <option key={b} value={b}>
@@ -557,13 +623,13 @@ export const BookingPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-                <h2 className="font-display text-xl font-semibold text-[#F5F5F5]">
+              <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
                   03. Date &amp; Available Time Slot
                 </h2>
 
                 <div className="mt-4">
-                  <label htmlFor="appointmentDate" className="block text-xs font-medium text-[#A7A7A7]">
+                  <label htmlFor="appointmentDate" className="block text-xs font-medium text-[#A89F91]">
                     Appointment Date *
                   </label>
                   <input
@@ -573,17 +639,24 @@ export const BookingPage: React.FC = () => {
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="mt-1.5 w-full max-w-xs rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 font-mono text-sm text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                    className="mt-1.5 w-full max-w-xs rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 font-mono text-sm text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                   />
                 </div>
 
                 <div className="mt-5">
-                  <p className="text-xs font-medium text-[#A7A7A7]">
+                  <p className="text-xs font-medium text-[#A89F91]">
                     Available Time Slots {loadingSlots ? '(Refreshing...)' : ''}
                   </p>
-                  {openSlots.length === 0 ? (
-                    <p className="mt-3 rounded-lg border border-white/10 bg-[#101010] p-4 text-sm text-[#A7A7A7]">
-                      No open appointment slots are available on this date. Please select another day.
+                  {slotsError ? (
+                    <p className="mt-3 flex items-center gap-2 rounded-lg border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-300">
+                      <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {slotsError}
+                    </p>
+                  ) : openSlots.length === 0 ? (
+                    <p className="mt-3 rounded-lg border border-[#E8DFD1]/10 bg-[#0C0B0A] p-4 text-sm text-[#A89F91]">
+                      {config.blockedDates.includes(date)
+                        ? 'The studio is closed on this holiday/blocked date. Please choose another day.'
+                        : 'No open appointment slots are available on this date. Please select another day.'}
                     </p>
                   ) : (
                     <div className="mt-3 grid grid-cols-3 gap-2.5 sm:grid-cols-4">
@@ -596,8 +669,8 @@ export const BookingPage: React.FC = () => {
                             onClick={() => setSelectedTimeSlot(slot.time)}
                             className={`flex items-center justify-center gap-1.5 rounded-lg border py-2.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
                               isSelected
-                                ? 'border-[#C7A46A] bg-[#C7A46A] text-[#101010]'
-                                : 'border-white/15 bg-[#101010] text-[#F5F5F5] hover:border-[#C7A46A]/60'
+                                ? 'border-[#D4AF6A] bg-[#D4AF6A] text-[#0C0B0A]'
+                                : 'border-[#E8DFD1]/15 bg-[#0C0B0A] text-[#F5F1EA] hover:border-[#D4AF6A]/60'
                             }`}
                           >
                             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -610,7 +683,7 @@ export const BookingPage: React.FC = () => {
                 </div>
 
                 <div className="mt-5">
-                  <label htmlFor="notes" className="block text-xs font-medium text-[#A7A7A7]">
+                  <label htmlFor="notes" className="block text-xs font-medium text-[#A89F91]">
                     Optional Notes for Your Barber
                   </label>
                   <textarea
@@ -620,7 +693,7 @@ export const BookingPage: React.FC = () => {
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Mention hair texture preferences, beard length, or styling goals..."
-                    className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] placeholder-[#A7A7A7]/60 focus:border-[#C7A46A] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] placeholder-[#A89F91]/60 focus:border-[#D4AF6A] focus:outline-none"
                   />
                 </div>
               </div>
@@ -628,44 +701,44 @@ export const BookingPage: React.FC = () => {
 
             {/* Summary Sidebar */}
             <aside className="lg:col-span-5">
-              <div className="sticky top-24 rounded-2xl border border-white/10 bg-[#171717] p-6">
-                <h2 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+              <div className="sticky top-24 rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
                   Booking Summary
                 </h2>
-                <p className="mt-1 text-xs text-[#A7A7A7]">
+                <p className="mt-1 text-xs text-[#A89F91]">
                   Review your selection before submitting.
                 </p>
 
-                <dl className="mt-6 space-y-4 border-t border-white/10 pt-5 text-sm">
+                <dl className="mt-6 space-y-4 border-t border-[#E8DFD1]/10 pt-5 text-sm">
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#A7A7A7]">Service</dt>
-                    <dd className="text-right font-medium text-[#F5F5F5]">
+                    <dt className="text-[#A89F91]">Service</dt>
+                    <dd className="text-right font-medium text-[#F5F1EA]">
                       {selectedService?.name ?? 'Not selected'}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#A7A7A7]">Haircut Design</dt>
-                    <dd className="text-right font-medium text-[#C7A46A]">
+                    <dt className="text-[#A89F91]">Haircut Design</dt>
+                    <dd className="text-right font-medium text-[#D4AF6A]">
                       {selectedHaircut?.name ?? 'Not selected'}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#A7A7A7]">Barber</dt>
-                    <dd className="text-right font-medium text-[#F5F5F5]">{selectedBarber}</dd>
+                    <dt className="text-[#A89F91]">Barber</dt>
+                    <dd className="text-right font-medium text-[#F5F1EA]">{selectedBarber}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#A7A7A7]">Date</dt>
-                    <dd className="text-right font-mono tabular-nums text-[#F5F5F5]">{date}</dd>
+                    <dt className="text-[#A89F91]">Date</dt>
+                    <dd className="text-right font-mono tabular-nums text-[#F5F1EA]">{date}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#A7A7A7]">Time Slot</dt>
-                    <dd className="text-right font-mono tabular-nums text-[#F5F5F5]">
+                    <dt className="text-[#A89F91]">Time Slot</dt>
+                    <dd className="text-right font-mono tabular-nums text-[#F5F1EA]">
                       {selectedTimeSlot || 'Select a slot'}
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-4 border-t border-white/10 pt-4">
-                    <dt className="text-[#A7A7A7]">Estimated Price</dt>
-                    <dd className="text-right font-mono font-semibold tabular-nums text-[#F5F5F5]">
+                  <div className="flex justify-between gap-4 border-t border-[#E8DFD1]/10 pt-4">
+                    <dt className="text-[#A89F91]">Estimated Price</dt>
+                    <dd className="text-right font-mono font-semibold tabular-nums text-[#F5F1EA]">
                       {selectedService?.priceInr != null
                         ? `₹${selectedService.priceInr}`
                         : 'Set by studio'}
@@ -683,12 +756,12 @@ export const BookingPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting || !selectedTimeSlot}
-                  className="mt-6 w-full rounded-lg bg-[#C7A46A] px-6 py-3.5 text-sm font-semibold text-[#101010] transition-colors hover:bg-[#D4B47E] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="mt-6 w-full rounded-lg bg-[#D4AF6A] px-6 py-3.5 text-sm font-semibold text-[#0C0B0A] transition-colors hover:bg-[#E5C585] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submitting ? 'Confirming Reservation...' : 'Confirm Booking'}
                 </button>
 
-                <p className="mt-3 text-center text-xs text-[#A7A7A7]">
+                <p className="mt-3 text-center text-xs text-[#A89F91]">
                   {config.requireAdminApproval
                     ? 'Bookings are saved as Pending until verified by SRKDOST.'
                     : 'Your selected time slot is locked immediately upon confirmation.'}

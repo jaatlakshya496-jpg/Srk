@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Send, X, AlertCircle, Calendar } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
+import { safeReadJson } from '../lib/studioApi';
 import { getWhatsAppUrl } from './WhatsAppButton';
 import { AiFaceAvatar } from './AiFaceAvatar';
 
@@ -26,6 +27,15 @@ export const AiAssistantWidget: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   const studioContext = useMemo(() => {
     const activeServices = services
@@ -79,7 +89,7 @@ export const AiAssistantWidget: React.FC = () => {
           studioContext,
         }),
       });
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = await safeReadJson<{ reply?: string; error?: string }>(res);
       if (!res.ok || !data.reply) {
         setErrorMsg(
           data.error ||
@@ -87,10 +97,10 @@ export const AiAssistantWidget: React.FC = () => {
         );
       } else {
         setMessages((prev) => [...prev, { role: 'assistant', text: data.reply! }]);
-        setTimeout(() => {
-          scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-        }, 40);
       }
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+      }, 40);
     } catch {
       setErrorMsg(
         'Could not connect to the AI Barber Assistant. Please browse the 70 Haircuts or use the WhatsApp icon.'
@@ -115,7 +125,7 @@ export const AiAssistantWidget: React.FC = () => {
             whileHover={prefersReducedMotion ? undefined : { scale: 1.06 }}
             whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="assistant-pulse fixed right-5 bottom-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full border border-[#C7A46A]/70 bg-[#171717]/95 pr-4 pl-1.5 text-xs font-semibold text-[#F5F5F5] shadow-xl backdrop-blur-md transition-colors duration-200 hover:border-[#C7A46A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C7A46A]"
+            className="assistant-pulse fixed right-5 bottom-5 z-40 inline-flex h-12 items-center gap-2.5 rounded-full border border-[#D4AF6A]/70 bg-[#141210]/95 pr-4 pl-1.5 text-xs font-semibold text-[#F5F1EA] shadow-xl backdrop-blur-md transition-colors duration-200 hover:border-[#D4AF6A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF6A]"
           >
             <AiFaceAvatar size="md" />
             <span className="whitespace-nowrap">AI Stylist</span>
@@ -132,16 +142,16 @@ export const AiAssistantWidget: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed right-4 bottom-5 z-[55] flex h-[470px] max-h-[75vh] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#141414] shadow-2xl sm:right-5"
+            className="fixed right-4 bottom-5 z-[55] flex h-[470px] max-h-[75vh] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-[#E8DFD1]/15 bg-[#110F0D] shadow-2xl sm:right-5"
           >
-          <header className="flex items-center justify-between border-b border-white/10 bg-[#171717] px-4 py-3">
+          <header className="flex items-center justify-between border-b border-[#E8DFD1]/10 bg-[#161310] px-4 py-3">
             <div className="flex items-center gap-3">
               <AiFaceAvatar size="lg" thinking={loading} />
               <div>
-                <h2 className="font-display text-base font-semibold text-[#F5F5F5]">
+                <h2 className="font-display text-base font-semibold text-[#F5F1EA]">
                   SRKDOST AI Barber Assistant
                 </h2>
-                <p className="text-[11px] text-[#A7A7A7]">
+                <p className="text-[11px] text-[#A89F91]">
                   Style recommendations, services &amp; booking guide
                 </p>
               </div>
@@ -150,7 +160,7 @@ export const AiAssistantWidget: React.FC = () => {
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Close AI Barber Assistant"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#A7A7A7] hover:bg-white/5 hover:text-[#F5F5F5]"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#A89F91] hover:bg-white/5 hover:text-[#F5F1EA]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -161,7 +171,7 @@ export const AiAssistantWidget: React.FC = () => {
               <div className="space-y-3">
                 <div className="flex items-start gap-2.5">
                   <AiFaceAvatar size="sm" className="mt-0.5" />
-                  <p className="rounded-xl border border-white/10 bg-[#171717] p-3 text-xs leading-relaxed text-[#D4D4D4]">
+                  <p className="rounded-xl border border-[#E8DFD1]/10 bg-[#161310] p-3 text-xs leading-relaxed text-[#D8D0C4]">
                     Namaste! Ask me to recommend one of our 70 haircut designs, explain fade &amp; beard options, or check booking steps.
                   </p>
                 </div>
@@ -171,7 +181,7 @@ export const AiAssistantWidget: React.FC = () => {
                       key={q}
                       type="button"
                       onClick={() => void sendMessage(q)}
-                      className="block w-full rounded-lg border border-white/10 bg-[#1A1A1A] px-3 py-2 text-left text-xs text-[#F5F5F5] transition-colors hover:border-[#C7A46A]/60"
+                      className="block w-full rounded-lg border border-[#E8DFD1]/10 bg-[#1A1714] px-3 py-2 text-left text-xs text-[#F5F1EA] transition-colors hover:border-[#D4AF6A]/60"
                     >
                       {q}
                     </button>
@@ -189,8 +199,8 @@ export const AiAssistantWidget: React.FC = () => {
                 <div
                   className={`max-w-[82%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap ${
                     m.role === 'user'
-                      ? 'bg-[#C7A46A] font-medium text-[#101010]'
-                      : 'border border-white/10 bg-[#1C1C1C] text-[#F5F5F5]'
+                      ? 'bg-[#D4AF6A] font-medium text-[#0C0B0A]'
+                      : 'border border-[#E8DFD1]/10 bg-[#1A1714] text-[#F5F1EA]'
                   }`}
                 >
                   {m.text}
@@ -201,7 +211,7 @@ export const AiAssistantWidget: React.FC = () => {
             {loading && (
               <div className="flex items-start gap-2 justify-start">
                 <AiFaceAvatar size="sm" thinking className="mt-0.5" />
-                <div className="rounded-xl border border-white/10 bg-[#1C1C1C] px-3.5 py-2.5 text-xs text-[#A7A7A7]">
+                <div className="rounded-xl border border-[#E8DFD1]/10 bg-[#1A1714] px-3.5 py-2.5 text-xs text-[#A89F91]">
                   Thinking...
                 </div>
               </div>
@@ -218,11 +228,11 @@ export const AiAssistantWidget: React.FC = () => {
           </div>
 
           {/* Quick Footer Links */}
-          <div className="flex items-center justify-between border-t border-white/10 bg-[#121212] px-4 py-2 text-[11px]">
+          <div className="flex items-center justify-between border-t border-[#E8DFD1]/10 bg-[#0E0C0A] px-4 py-2 text-[11px]">
             <Link
               to="/book"
               onClick={() => setOpen(false)}
-              className="inline-flex items-center gap-1 font-semibold text-[#C7A46A] hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-[#D4AF6A] hover:underline"
             >
               <Calendar className="h-3 w-3" aria-hidden="true" />
               Book Appointment
@@ -242,7 +252,7 @@ export const AiAssistantWidget: React.FC = () => {
               e.preventDefault();
               void sendMessage(input);
             }}
-            className="flex items-center gap-2 border-t border-white/10 bg-[#171717] p-3"
+            className="flex items-center gap-2 border-t border-[#E8DFD1]/10 bg-[#161310] p-3"
           >
             <input
               type="text"
@@ -251,13 +261,13 @@ export const AiAssistantWidget: React.FC = () => {
               placeholder="Ask about hairstyles or booking..."
               aria-label="Message SRKDOST AI Barber Assistant"
               maxLength={800}
-              className="flex-1 rounded-lg border border-white/10 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5] placeholder-[#A7A7A7] focus:border-[#C7A46A] focus:outline-none"
+              className="flex-1 rounded-lg border border-[#E8DFD1]/12 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA] placeholder-[#A89F91] focus:border-[#D4AF6A] focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading || !input.trim()}
               aria-label="Send message"
-              className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#C7A46A] text-[#101010] hover:bg-[#D4B47E] disabled:opacity-50"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D4AF6A] text-[#0C0B0A] hover:bg-[#E5C585] disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
             </button>

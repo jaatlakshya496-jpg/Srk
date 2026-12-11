@@ -38,7 +38,10 @@ service cloud.firestore {
       return isOwnerUser() || (
         isSignedIn()
         && request.auth.token.email_verified == true
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && (
+          request.auth.token.admin == true
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        )
       );
     }
 
@@ -276,6 +279,14 @@ service cloud.firestore {
         && incoming().status in ['Pending', 'Confirmed']
         && incoming().rescheduleRequested == false
         && incoming().cancelRequested == false
+        && (!exists(/databases/$(database)/documents/studio_settings/config) || (
+          !(incoming().date in get(/databases/$(database)/documents/studio_settings/config).data.blockedDates)
+          && (
+            get(/databases/$(database)/documents/studio_settings/config).data.requireAdminApproval == false
+              ? incoming().status in ['Pending', 'Confirmed']
+              : incoming().status == 'Pending'
+          )
+        ))
         && !exists(/databases/$(database)/documents/booked_slots/$(incoming().slotKey))
         && existsAfter(/databases/$(database)/documents/booked_slots/$(incoming().slotKey))
         && existsAfter(/databases/$(database)/documents/booking_status/$(bookingCode));
@@ -318,6 +329,8 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
         ) || (
           existing().status in ['Pending', 'Confirmed']
+          && (!exists(/databases/$(database)/documents/studio_settings/config)
+              || get(/databases/$(database)/documents/studio_settings/config).data.allowCustomerReschedule == true)
           && incoming().bookingCode == existing().bookingCode
           && incoming().slotKey == existing().slotKey
           && incoming().serviceName == existing().serviceName
@@ -371,6 +384,10 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    match /admin_security/{docId} {
+      allow read, write: if false;
     }
   }
 }

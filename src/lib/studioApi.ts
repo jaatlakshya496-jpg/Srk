@@ -57,6 +57,16 @@ export function generateBookingCode(): string {
   return `SRK-${suffix}`;
 }
 
+export async function safeReadJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
 export function computeTimeSlotsForDate(
   dateStr: string,
   config: StudioConfig,
@@ -67,6 +77,14 @@ export function computeTimeSlotsForDate(
 
   const [y, m, d] = dateStr.split('-').map(Number);
   const selectedDate = new Date(y, m - 1, d);
+  if (
+    selectedDate.getFullYear() !== y ||
+    selectedDate.getMonth() !== m - 1 ||
+    selectedDate.getDate() !== d
+  ) {
+    return [];
+  }
+
   const today = new Date();
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 
@@ -74,11 +92,17 @@ export function computeTimeSlotsForDate(
   if (config.blockedDates.includes(dateStr)) return [];
   if (!config.workingDays.includes(selectedDate.getDay())) return [];
 
+  if (!/^\d{2}:\d{2}$/.test(config.openHour) || !/^\d{2}:\d{2}$/.test(config.closeHour)) {
+    return [];
+  }
   const [openH, openM] = config.openHour.split(':').map(Number);
   const [closeH, closeM] = config.closeHour.split(':').map(Number);
   const openMinutes = openH * 60 + openM;
   const closeMinutes = closeH * 60 + closeM;
-  const step = Math.max(15, config.slotDurationMinutes + config.bufferMinutes);
+  const duration = Math.max(15, Number(config.slotDurationMinutes) || 30);
+  const buffer = Math.max(0, Number(config.bufferMinutes) || 0);
+  if (openMinutes >= closeMinutes) return [];
+  const step = Math.max(15, duration + buffer);
 
   const isToday =
     selectedDate.getFullYear() === today.getFullYear() &&
@@ -93,7 +117,7 @@ export function computeTimeSlotsForDate(
   );
 
   const slots: { time: string; available: boolean; reason?: string }[] = [];
-  for (let t = openMinutes; t + config.slotDurationMinutes <= closeMinutes; t += step) {
+  for (let t = openMinutes; t + duration <= closeMinutes; t += step) {
     const hh = String(Math.floor(t / 60)).padStart(2, '0');
     const mm = String(t % 60).padStart(2, '0');
     const label = `${hh}:${mm}`;
@@ -162,16 +186,39 @@ export async function fetchHaircuts(): Promise<HaircutDesign[]> {
 }
 
 export async function saveHaircutDesign(design: HaircutDesign): Promise<void> {
+  const name = design.name.trim();
+  const description = design.description.trim();
+  const hairType = design.hairType.trim();
+  const imageUrl = (design.imageUrl ?? '').trim();
+
+  if (name.length < 2 || name.length > 80) {
+    throw new Error('Haircut name must be between 2 and 80 characters.');
+  }
+  if (description.length < 5 || description.length > 400) {
+    throw new Error('Description must be between 5 and 400 characters.');
+  }
+  if (hairType.length < 2 || hairType.length > 100) {
+    throw new Error('Suitable hair type must be between 2 and 100 characters.');
+  }
+  if (imageUrl) {
+    if (imageUrl.length > 600000) {
+      throw new Error('Uploaded image is too large. Please pick a smaller image.');
+    }
+    if (!/^(https?:\/\/|\/src\/assets\/|data:image\/(jpeg|png|webp);base64,)/.test(imageUrl)) {
+      throw new Error('Image URL must start with https://, http://, /src/assets/, or be an uploaded JPG/PNG/WebP image.');
+    }
+  }
+
   try {
     const ref = doc(db, 'haircuts', design.id);
     await setDoc(ref, {
       id: design.id,
-      name: design.name.trim(),
+      name,
       category: design.category,
-      description: design.description.trim(),
-      hairType: design.hairType.trim(),
+      description,
+      hairType,
       maintenanceLevel: design.maintenanceLevel,
-      imageUrl: design.imageUrl ?? '',
+      imageUrl,
       imageIsPlaceholder: design.imageIsPlaceholder,
       featured: design.featured,
       active: design.active,
@@ -203,12 +250,33 @@ export async function fetchServices(): Promise<ServiceItem[]> {
 }
 
 export async function saveServiceItem(service: ServiceItem): Promise<void> {
+  const name = service.name.trim();
+  const description = service.description.trim();
+  if (name.length < 2 || name.length > 100) {
+    throw new Error('Service name must be between 2 and 100 characters.');
+  }
+  if (description.length < 5 || description.length > 400) {
+    throw new Error('Service description must be between 5 and 400 characters.');
+  }
+  if (
+    service.durationMinutes !== null &&
+    (!Number.isFinite(service.durationMinutes) || service.durationMinutes < 5 || service.durationMinutes > 360)
+  ) {
+    throw new Error('Service duration must be between 5 and 360 minutes (or left empty).');
+  }
+  if (
+    service.priceInr !== null &&
+    (!Number.isFinite(service.priceInr) || service.priceInr < 0 || service.priceInr > 100000)
+  ) {
+    throw new Error('Service price must be between ₹0 and ₹100,000 (or left empty).');
+  }
+
   try {
     await setDoc(doc(db, 'services', service.id), {
       id: service.id,
-      name: service.name.trim(),
+      name,
       category: service.category,
-      description: service.description.trim(),
+      description,
       durationMinutes: service.durationMinutes,
       priceInr: service.priceInr,
       active: service.active,
@@ -239,15 +307,41 @@ export async function fetchStudioConfig(): Promise<StudioConfig> {
 }
 
 export async function saveStudioConfig(config: StudioConfig): Promise<void> {
+  if (!/^\d{2}:\d{2}$/.test(config.openHour) || !/^\d{2}:\d{2}$/.test(config.closeHour)) {
+    throw new Error('Opening and closing times must use HH:MM format.');
+  }
+  const [oh, om] = config.openHour.split(':').map(Number);
+  const [ch, cm] = config.closeHour.split(':').map(Number);
+  if (oh * 60 + om >= ch * 60 + cm) {
+    throw new Error('Closing time must be later than opening time.');
+  }
+  if (!Number.isFinite(config.slotDurationMinutes) || config.slotDurationMinutes < 15 || config.slotDurationMinutes > 180) {
+    throw new Error('Slot duration must be between 15 and 180 minutes.');
+  }
+  if (!Number.isFinite(config.bufferMinutes) || config.bufferMinutes < 0 || config.bufferMinutes > 60) {
+    throw new Error('Buffer time must be between 0 and 60 minutes.');
+  }
+  const cleanBarbers = config.barbers.map((b) => b.trim()).filter((b) => b.length >= 2 && b.length <= 80);
+  if (cleanBarbers.length === 0) {
+    throw new Error('Please keep at least one barber with a name of at least 2 characters.');
+  }
+
+  const cleanWorkingDays = Array.from(
+    new Set(config.workingDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+  ).sort((a, b) => a - b);
+  const cleanBlockedDates = Array.from(
+    new Set(config.blockedDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+  ).sort();
+
   try {
     await setDoc(doc(db, 'studio_settings', 'config'), {
-      workingDays: config.workingDays,
+      workingDays: cleanWorkingDays,
       openHour: config.openHour,
       closeHour: config.closeHour,
       slotDurationMinutes: config.slotDurationMinutes,
       bufferMinutes: config.bufferMinutes,
-      barbers: config.barbers,
-      blockedDates: config.blockedDates,
+      barbers: cleanBarbers.slice(0, 20),
+      blockedDates: cleanBlockedDates.slice(0, 60),
       requireAdminApproval: config.requireAdminApproval,
       allowCustomerReschedule: config.allowCustomerReschedule,
       updatedAt: serverTimestamp(),
@@ -268,23 +362,35 @@ export async function fetchStudioContent(): Promise<StudioContent> {
 }
 
 export async function saveStudioContent(content: StudioContent): Promise<void> {
+  const mapEmbedUrl = content.mapEmbedUrl.trim();
+  if (mapEmbedUrl && !mapEmbedUrl.startsWith('https://')) {
+    throw new Error('Map embed URL must start with https:// (or be left blank).');
+  }
+  if (mapEmbedUrl.length > 500) {
+    throw new Error('Map embed URL must be 500 characters or fewer.');
+  }
+  const email = content.email.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Please enter a valid studio email address (or leave it blank).');
+  }
+
   try {
     await setDoc(doc(db, 'studio_settings', 'content'), {
-      brandName: content.brandName.trim() || 'SRKDOST',
-      tagline: content.tagline.trim(),
-      heroHeadline: content.heroHeadline.trim(),
-      heroIntro: content.heroIntro.trim(),
-      aboutStory: content.aboutStory.trim(),
-      mission: content.mission.trim(),
-      vision: content.vision.trim(),
-      philosophy: content.philosophy.trim(),
-      foundingYear: content.foundingYear.trim(),
+      brandName: (content.brandName.trim() || 'SRKDOST').slice(0, 80),
+      tagline: content.tagline.trim().slice(0, 160),
+      heroHeadline: content.heroHeadline.trim().slice(0, 160),
+      heroIntro: content.heroIntro.trim().slice(0, 400),
+      aboutStory: content.aboutStory.trim().slice(0, 2000),
+      mission: content.mission.trim().slice(0, 600),
+      vision: content.vision.trim().slice(0, 600),
+      philosophy: content.philosophy.trim().slice(0, 600),
+      foundingYear: content.foundingYear.trim().slice(0, 40),
       milestones: content.milestones.slice(0, 12),
       teamMembers: content.teamMembers.slice(0, 20),
-      address: content.address.trim(),
-      email: content.email.trim(),
-      openingHoursDisplay: content.openingHoursDisplay.trim(),
-      mapEmbedUrl: content.mapEmbedUrl.trim(),
+      address: content.address.trim().slice(0, 300),
+      email: email.slice(0, 150),
+      openingHoursDisplay: content.openingHoursDisplay.trim().slice(0, 200),
+      mapEmbedUrl,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -304,12 +410,25 @@ export async function fetchFaqs(): Promise<FaqEntry[]> {
 }
 
 export async function saveFaqEntry(faq: FaqEntry): Promise<void> {
+  const question = faq.question.trim();
+  const answer = faq.answer.trim();
+  const category = faq.category.trim();
+  if (question.length < 5 || question.length > 240) {
+    throw new Error('FAQ question must be between 5 and 240 characters.');
+  }
+  if (answer.length < 5 || answer.length > 1200) {
+    throw new Error('FAQ answer must be between 5 and 1200 characters.');
+  }
+  if (category.length < 2 || category.length > 60) {
+    throw new Error('FAQ category must be between 2 and 60 characters.');
+  }
+
   try {
     await setDoc(doc(db, 'faqs', faq.id), {
       id: faq.id,
-      question: faq.question.trim(),
-      answer: faq.answer.trim(),
-      category: faq.category.trim(),
+      question,
+      answer,
+      category,
       sortOrder: faq.sortOrder,
       active: faq.active,
       updatedAt: serverTimestamp(),
@@ -340,15 +459,27 @@ export async function fetchReviews(includeUnpublished = false): Promise<ReviewEn
 }
 
 export async function saveReviewEntry(review: ReviewEntry): Promise<void> {
+  const authorName = review.authorName.trim();
+  const comment = review.comment.trim();
+  if (authorName.length < 2 || authorName.length > 80) {
+    throw new Error('Client name must be between 2 and 80 characters.');
+  }
+  if (comment.length < 5 || comment.length > 600) {
+    throw new Error('Review comment must be between 5 and 600 characters.');
+  }
+  if (!Number.isFinite(review.rating) || review.rating < 1 || review.rating > 5) {
+    throw new Error('Rating must be between 1 and 5.');
+  }
+
   try {
     const ref = doc(db, 'reviews', review.id);
     const existing = await getDoc(ref);
     await setDoc(ref, {
       id: review.id,
-      authorName: review.authorName.trim(),
-      serviceLabel: (review.serviceLabel ?? '').trim(),
+      authorName,
+      serviceLabel: (review.serviceLabel ?? '').trim().slice(0, 80),
       rating: review.rating,
-      comment: review.comment.trim(),
+      comment,
       published: review.published,
       createdAt: existing.exists() ? existing.data().createdAt : serverTimestamp(),
     });
@@ -397,16 +528,100 @@ export async function createAtomicBooking(input: {
       customerPhone: input.customerPhone,
       date: input.date,
       timeSlot: input.timeSlot,
+      serviceId: input.serviceId,
+      haircutId: input.haircutId,
+      barberName: input.barberName,
+      notes: input.notes,
     }),
   });
-  const checkData = (await checkRes.json()) as { valid?: boolean; error?: string };
+  const checkData = await safeReadJson<{ valid?: boolean; error?: string }>(checkRes);
   if (!checkRes.ok || !checkData.valid) {
     throw new Error(checkData.error || 'Selected time slot is invalid or in the past.');
   }
 
+  // Re-verify live studio config, active service, and active haircut from Firestore when customized
+  let verifiedConfig: StudioConfig = DEFAULT_STUDIO_CONFIG;
+  try {
+    const cfgSnap = await getDoc(doc(db, 'studio_settings', 'config'));
+    if (cfgSnap.exists()) {
+      verifiedConfig = { ...DEFAULT_STUDIO_CONFIG, ...(cfgSnap.data() as Partial<StudioConfig>) };
+    }
+  } catch {
+    verifiedConfig = { ...DEFAULT_STUDIO_CONFIG, requireAdminApproval: input.requireAdminApproval };
+  }
+
+  if (verifiedConfig.blockedDates.includes(input.date)) {
+    throw new Error('The selected date is blocked or marked as a studio holiday.');
+  }
+
+  const [yy, mm, dd] = input.date.split('-').map(Number);
+  const slotDay = new Date(yy, mm - 1, dd).getDay();
+  if (!verifiedConfig.workingDays.includes(slotDay)) {
+    throw new Error('The studio is closed on the selected day of the week.');
+  }
+
+  if (
+    verifiedConfig.barbers.length > 0 &&
+    !verifiedConfig.barbers.includes(input.barberName)
+  ) {
+    throw new Error('The selected barber is no longer available. Please refresh and choose again.');
+  }
+
+  let verifiedServiceName = input.serviceName;
+  try {
+    const svcSnap = await getDoc(doc(db, 'services', input.serviceId));
+    if (svcSnap.exists()) {
+      const svcData = svcSnap.data() as Partial<ServiceItem>;
+      if (svcData.active === false) {
+        throw new Error('Selected service is currently unavailable.');
+      }
+      if (typeof svcData.name === 'string' && svcData.name.trim()) {
+        verifiedServiceName = svcData.name.trim();
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('currently unavailable')) throw err;
+  }
+
+  let verifiedHaircutName = input.haircutName;
+  try {
+    const hcSnap = await getDoc(doc(db, 'haircuts', input.haircutId));
+    if (hcSnap.exists()) {
+      const hcData = hcSnap.data() as Partial<HaircutDesign>;
+      if (hcData.active === false) {
+        throw new Error('Selected haircut design is currently hidden.');
+      }
+      if (typeof hcData.name === 'string' && hcData.name.trim()) {
+        verifiedHaircutName = hcData.name.trim();
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('currently hidden')) throw err;
+  }
+
+  // Re-check valid time slot boundaries against live studio hours
+  const existingSlotsSnap = await getDocs(
+    query(collection(db, 'booked_slots'), where('date', '==', input.date), limit(100))
+  );
+  const currentBooked = existingSlotsSnap.docs.map((d) => d.data() as BookedSlot);
+  const computedSlots = computeTimeSlotsForDate(
+    input.date,
+    verifiedConfig,
+    currentBooked,
+    input.barberName
+  );
+  const matchedSlot = computedSlots.find((s) => s.time === input.timeSlot);
+  if (!matchedSlot || !matchedSlot.available) {
+    throw new Error(
+      matchedSlot?.reason === 'Reserved'
+        ? 'This time slot was just reserved by another guest. Please select a different time.'
+        : 'Selected time slot is outside studio hours or no longer available.'
+    );
+  }
+
   const bookingCode = generateBookingCode();
   const slotKey = buildSlotKey(input.date, input.timeSlot, input.barberName);
-  const initialStatus: BookingStatus = input.requireAdminApproval ? 'Pending' : 'Confirmed';
+  const initialStatus: BookingStatus = verifiedConfig.requireAdminApproval ? 'Pending' : 'Confirmed';
 
   const bookingRef = doc(db, 'bookings', bookingCode);
   const slotRef = doc(db, 'booked_slots', slotKey);
@@ -434,9 +649,9 @@ export async function createAtomicBooking(input: {
         customerName: input.customerName.trim(),
         customerPhone: input.customerPhone.trim(),
         serviceId: input.serviceId,
-        serviceName: input.serviceName,
+        serviceName: verifiedServiceName,
         haircutId: input.haircutId,
-        haircutName: input.haircutName,
+        haircutName: verifiedHaircutName,
         barberName: input.barberName,
         date: input.date,
         timeSlot: input.timeSlot,
@@ -452,8 +667,8 @@ export async function createAtomicBooking(input: {
       tx.set(statusRef, {
         bookingCode,
         slotKey,
-        serviceName: input.serviceName,
-        haircutName: input.haircutName,
+        serviceName: verifiedServiceName,
+        haircutName: verifiedHaircutName,
         barberName: input.barberName,
         date: input.date,
         timeSlot: input.timeSlot,
@@ -469,8 +684,8 @@ export async function createAtomicBooking(input: {
     return {
       bookingCode,
       slotKey,
-      serviceName: input.serviceName,
-      haircutName: input.haircutName,
+      serviceName: verifiedServiceName,
+      haircutName: verifiedHaircutName,
       barberName: input.barberName,
       date: input.date,
       timeSlot: input.timeSlot,
@@ -632,6 +847,7 @@ export async function updateBookingAdmin(
       barberName: newBarber,
       status: newStatus,
       rescheduleRequested: clearRequests ? false : booking.rescheduleRequested,
+      rescheduleNote: clearRequests ? '' : booking.rescheduleNote,
       cancelRequested: clearRequests ? false : booking.cancelRequested,
       updatedAt: serverTimestamp(),
     });
@@ -643,6 +859,7 @@ export async function updateBookingAdmin(
       barberName: newBarber,
       status: newStatus,
       rescheduleRequested: clearRequests ? false : booking.rescheduleRequested,
+      rescheduleNote: clearRequests ? '' : booking.rescheduleNote,
       cancelRequested: clearRequests ? false : booking.cancelRequested,
       updatedAt: serverTimestamp(),
     });
@@ -661,20 +878,36 @@ export async function submitContactMessage(input: {
   contactInfo: string;
   subject: string;
   message: string;
-}): Promise<void> {
+}): Promise<{ emailSent: boolean }> {
   const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const cleanPayload = {
+    name: input.name.trim(),
+    contactInfo: input.contactInfo.trim(),
+    subject: input.subject.trim(),
+    message: input.message.trim(),
+  };
+
   try {
     await setDoc(doc(db, 'contact_messages', id), {
       id,
-      name: input.name.trim(),
-      contactInfo: input.contactInfo.trim(),
-      subject: input.subject.trim(),
-      message: input.message.trim(),
+      ...cleanPayload,
       status: 'New',
       createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `contact_messages/${id}`);
+  }
+
+  try {
+    const notifyRes = await fetch('/api/contact/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messageId: id, ...cleanPayload }),
+    });
+    const notifyData = await safeReadJson<{ sent?: boolean }>(notifyRes);
+    return { emailSent: Boolean(notifyRes.ok && notifyData.sent) };
+  } catch {
+    return { emailSent: false };
   }
 }
 

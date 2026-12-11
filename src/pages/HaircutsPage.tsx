@@ -1,22 +1,75 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { HAIRCUT_FILTER_GROUPS } from '../data/haircutsCatalog';
 import { useStudio } from '../context/StudioContext';
 import { HaircutDesign, MaintenanceLevel } from '../types/studio';
 import { HaircutVisual } from '../components/HaircutVisual';
+import { SeoHead } from '../components/SeoHead';
 
 const PAGE_SIZE = 12;
 
+function toHaircutSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
 export const HaircutsPage: React.FC = () => {
   const { haircuts } = useStudio();
-  const [searchQuery, setSearchQuery] = useState('');
+  const { styleId } = useParams<{ styleId?: string }>();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const initialQuery = searchParams.get('q') || '';
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [maintenanceFilter, setMaintenanceFilter] = useState<'ALL' | MaintenanceLevel>('ALL');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [activeDesign, setActiveDesign] = useState<HaircutDesign | null>(null);
 
   const activeHaircuts = useMemo(() => haircuts.filter((h) => h.active), [haircuts]);
+
+  useEffect(() => {
+    const qParam = searchParams.get('q');
+    if (qParam !== null) {
+      setSearchQuery(qParam);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    const requestedId = styleId || searchParams.get('style') || '';
+    if (!requestedId) {
+      setActiveDesign(null);
+      return;
+    }
+    const matched = activeHaircuts.find(
+      (h) => toHaircutSlug(h.name) === requestedId || h.id === requestedId
+    );
+    setActiveDesign(matched ?? null);
+  }, [styleId, searchParams, activeHaircuts]);
+
+  const openDesignDetails = (design: HaircutDesign) => {
+    setActiveDesign(design);
+    navigate(`/haircuts/${encodeURIComponent(toHaircutSlug(design.name))}`);
+  };
+
+  const closeDesignDetails = () => {
+    setActiveDesign(null);
+    if (styleId || searchParams.get('style')) {
+      navigate('/haircuts');
+    }
+  };
+
+  useEffect(() => {
+    if (!activeDesign) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeDesignDetails();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -41,17 +94,75 @@ export const HaircutsPage: React.FC = () => {
     setVisibleCount(PAGE_SIZE);
   };
 
+  const seoTitle = activeDesign
+    ? `${activeDesign.name} — ${activeDesign.category} | SRKDOST`
+    : `70 Men's Haircut Designs & Fade Gallery | SRKDOST`;
+  const seoDescription = activeDesign
+    ? `${activeDesign.name} (${activeDesign.category}) suited for ${activeDesign.hairType} hair with ${activeDesign.maintenanceLevel.toLowerCase()} maintenance. ${activeDesign.description}`.slice(
+        0,
+        158
+      )
+    : `Browse 70 men's haircut designs across low fades, mid fades, skin fades, taper fades, classic cuts, and beard combinations at SRKDOST.`;
+  const canonicalPath = activeDesign
+    ? `/haircuts/${encodeURIComponent(toHaircutSlug(activeDesign.name))}`
+    : '/haircuts';
+
+  const collectionSchema = useMemo(
+    () => ({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: activeDesign ? `${activeDesign.name} Haircut Design` : 'SRKDOST 70 Men’s Haircut Designs',
+      description: seoDescription,
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: activeHaircuts.length,
+        itemListElement: activeHaircuts.slice(0, 12).map((item, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: item.name,
+          url: `${window.location.origin}/haircuts/${encodeURIComponent(toHaircutSlug(item.name))}`,
+        })),
+      },
+    }),
+    [activeDesign, seoDescription, activeHaircuts]
+  );
+
   return (
-    <main className="min-h-screen bg-[#101010] py-14 text-[#F5F5F5]">
+    <main className="min-h-screen bg-[#0C0B0A] py-14 text-[#F5F1EA]">
+      <SeoHead
+        title={seoTitle}
+        description={seoDescription}
+        canonicalPath={canonicalPath}
+        ogImagePath={activeDesign?.imageUrl || '/og-studio.jpg'}
+        ogImageAlt={
+          activeDesign
+            ? `${activeDesign.name} men's haircut design at SRKDOST Barber Studio`
+            : 'SRKDOST Barber Studio 70 haircut designs lookbook'
+        }
+        breadcrumbs={
+          activeDesign
+            ? [
+                { name: 'Home', path: '/' },
+                { name: 'Haircuts', path: '/haircuts' },
+                { name: activeDesign.name, path: canonicalPath },
+              ]
+            : [
+                { name: 'Home', path: '/' },
+                { name: 'Haircuts', path: '/haircuts' },
+              ]
+        }
+        extraSchemas={[collectionSchema]}
+      />
+
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold tracking-[0.2em] text-[#C7A46A] uppercase">
+          <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
             SRKDOST Style Library
           </p>
-          <h1 className="mt-2 font-display text-4xl font-bold tracking-tight text-[#F5F5F5] sm:text-5xl text-balance">
+          <h1 className="mt-2 font-display text-4xl font-bold tracking-tight text-[#F5F1EA] sm:text-5xl text-balance">
             Explore {activeHaircuts.length} Haircut Designs
           </h1>
-          <p className="mt-3 text-base text-[#A7A7A7]">
+          <p className="mt-3 text-base text-[#A89F91]">
             Browse 7 categories of tailored fades, classic gentleman cuts, modern textures, and beard combinations. Click any style to inspect details or book immediately.
           </p>
         </div>
@@ -60,7 +171,7 @@ export const HaircutsPage: React.FC = () => {
         <div className="mt-8 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1 max-w-md">
             <Search
-              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#A7A7A7]"
+              className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#A89F91]"
               aria-hidden="true"
             />
             <input
@@ -72,12 +183,12 @@ export const HaircutsPage: React.FC = () => {
               }}
               placeholder="Search haircut by name or category..."
               aria-label="Search haircut by name or category"
-              className="w-full rounded-lg border border-white/10 bg-[#171717] py-2.5 pr-4 pl-10 text-sm text-[#F5F5F5] placeholder-[#A7A7A7] focus:border-[#C7A46A] focus:outline-none"
+              className="w-full rounded-lg border border-[#E8DFD1]/10 bg-[#141210] py-2.5 pr-4 pl-10 text-sm text-[#F5F1EA] placeholder-[#A89F91] focus:border-[#D4AF6A] focus:outline-none"
             />
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <span className="text-xs text-[#A7A7A7] whitespace-nowrap">Maintenance:</span>
+            <span className="text-xs text-[#A89F91] whitespace-nowrap">Maintenance:</span>
             {(['ALL', 'Low', 'Medium', 'High'] as const).map((lvl) => (
               <button
                 key={lvl}
@@ -88,8 +199,8 @@ export const HaircutsPage: React.FC = () => {
                 }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                   maintenanceFilter === lvl
-                    ? 'bg-[#C7A46A] text-[#101010]'
-                    : 'bg-[#171717] text-[#A7A7A7] border border-white/10 hover:text-[#F5F5F5]'
+                    ? 'bg-[#D4AF6A] text-[#0C0B0A]'
+                    : 'bg-[#141210] text-[#A89F91] border border-[#E8DFD1]/10 hover:text-[#F5F1EA]'
                 }`}
               >
                 {lvl === 'ALL' ? 'All Levels' : lvl}
@@ -100,7 +211,7 @@ export const HaircutsPage: React.FC = () => {
 
         {/* Category Filter Buttons */}
         <div
-          className="mt-5 flex flex-wrap items-center gap-2 border-b border-white/10 pb-6"
+          className="mt-5 flex flex-wrap items-center gap-2 border-b border-[#E8DFD1]/10 pb-6"
           role="group"
           aria-label="Haircut categories"
         >
@@ -113,8 +224,8 @@ export const HaircutsPage: React.FC = () => {
                 onClick={() => handleCategoryChange(group.category)}
                 className={`rounded-lg px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   active
-                    ? 'bg-[#C7A46A] text-[#101010]'
-                    : 'border border-white/10 bg-[#171717] text-[#A7A7A7] hover:border-[#C7A46A]/40 hover:text-[#F5F5F5]'
+                    ? 'bg-[#D4AF6A] text-[#0C0B0A]'
+                    : 'border border-[#E8DFD1]/10 bg-[#141210] text-[#A89F91] hover:border-[#D4AF6A]/40 hover:text-[#F5F1EA]'
                 }`}
               >
                 {group.label}
@@ -124,7 +235,7 @@ export const HaircutsPage: React.FC = () => {
         </div>
 
         {/* Results Meta */}
-        <div className="mt-6 flex items-center justify-between text-xs text-[#A7A7A7] tabular-nums">
+        <div className="mt-6 flex items-center justify-between text-xs text-[#A89F91] tabular-nums">
           <span>
             Showing {visibleDesigns.length} of {filtered.length} designs
           </span>
@@ -137,7 +248,7 @@ export const HaircutsPage: React.FC = () => {
                 setMaintenanceFilter('ALL');
                 setVisibleCount(PAGE_SIZE);
               }}
-              className="font-medium text-[#C7A46A] hover:underline"
+              className="font-medium text-[#D4AF6A] hover:underline"
             >
               Reset filters
             </button>
@@ -146,9 +257,9 @@ export const HaircutsPage: React.FC = () => {
 
         {/* Haircuts Grid */}
         {filtered.length === 0 ? (
-          <div className="mt-10 rounded-xl border border-white/10 bg-[#171717] p-12 text-center">
-            <p className="font-display text-xl text-[#F5F5F5]">No haircut designs match your filter</p>
-            <p className="mt-2 text-sm text-[#A7A7A7]">
+          <div className="mt-10 rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-12 text-center">
+            <p className="font-display text-xl text-[#F5F1EA]">No haircut designs match your filter</p>
+            <p className="mt-2 text-sm text-[#A89F91]">
               Try clearing your search term or switching back to All Styles.
             </p>
           </div>
@@ -157,36 +268,41 @@ export const HaircutsPage: React.FC = () => {
             {visibleDesigns.map((design) => (
               <article
                 key={design.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#171717] transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#C7A46A]/40"
+                className="group flex flex-col overflow-hidden rounded-xl border border-[#E8DFD1]/10 bg-[#141210] transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#D4AF6A]/40"
               >
                 <button
                   type="button"
-                  onClick={() => setActiveDesign(design)}
-                  className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C7A46A]"
+                  onClick={() => openDesignDetails(design)}
+                  className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF6A]"
                 >
                   <HaircutVisual design={design} className="aspect-[4/3] w-full" />
                 </button>
 
                 <div className="flex flex-1 flex-col p-5">
-                  <p className="text-xs text-[#A7A7A7]">
+                  <p className="text-xs text-[#A89F91]">
                     {design.category} <span aria-hidden="true">·</span> {design.maintenanceLevel} Maintenance
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveDesign(design)}
-                    className="mt-1.5 text-left font-display text-xl font-semibold text-[#F5F5F5] hover:text-[#C7A46A]"
-                  >
-                    {design.name}
-                  </button>
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-[#A7A7A7]">
+                  <h2 className="mt-1.5 font-display text-xl font-semibold text-[#F5F1EA]">
+                    <Link
+                      to={`/haircuts/${encodeURIComponent(toHaircutSlug(design.name))}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openDesignDetails(design);
+                      }}
+                      className="hover:text-[#D4AF6A] transition-colors"
+                    >
+                      {design.name}
+                    </Link>
+                  </h2>
+                  <p className="mt-2 flex-1 text-sm leading-relaxed text-[#A89F91]">
                     {design.description}
                   </p>
 
-                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4">
-                    <span className="truncate text-xs text-[#A7A7A7]">{design.hairType}</span>
+                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#E8DFD1]/10 pt-4">
+                    <span className="truncate text-xs text-[#A89F91]">{design.hairType}</span>
                     <Link
                       to={`/book?style=${encodeURIComponent(design.id)}`}
-                      className="rounded-lg bg-[#C7A46A] px-3.5 py-2 text-xs font-semibold text-[#101010] whitespace-nowrap shrink-0 transition-colors hover:bg-[#D4B47E]"
+                      className="rounded-lg bg-[#D4AF6A] px-3.5 py-2 text-xs font-semibold text-[#0C0B0A] whitespace-nowrap shrink-0 transition-colors hover:bg-[#E5C585]"
                     >
                       Book This Style
                     </Link>
@@ -203,70 +319,105 @@ export const HaircutsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-              className="rounded-lg border border-[#C7A46A] px-6 py-3 text-sm font-semibold text-[#C7A46A] transition-colors hover:bg-[#C7A46A] hover:text-[#101010]"
+              className="rounded-lg border border-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#D4AF6A] transition-colors hover:bg-[#D4AF6A] hover:text-[#0C0B0A]"
             >
               Load More Designs ({filtered.length - visibleCount} remaining)
             </button>
             <button
               type="button"
               onClick={() => setVisibleCount(filtered.length)}
-              className="rounded-lg border border-white/15 px-5 py-3 text-sm font-medium text-[#A7A7A7] hover:text-[#F5F5F5]"
+              className="rounded-lg border border-[#E8DFD1]/15 px-5 py-3 text-sm font-medium text-[#A89F91] hover:text-[#F5F1EA]"
             >
               Show All {filtered.length}
             </button>
           </div>
         )}
+
+        {/* Haircut Selection & Maintenance Guide */}
+        <section className="mt-16 rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-7 sm:p-10">
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-7">
+              <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
+                Style Selection Guide
+              </p>
+              <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA] sm:text-3xl">
+                Matching Your Fade, Texture &amp; Maintenance Routine
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">
+                Low fades and classic taper cuts grow out cleanly over three to four weeks, while high skin fades and razor-defined crops deliver crisp contrast best refreshed every two weeks. Pair your chosen style with a sculpted beard transition in our booking menu.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">
+              <Link
+                to="/services"
+                className="rounded-lg border border-[#D4AF6A]/45 px-4 py-2.5 text-xs font-semibold text-[#D4AF6A] transition-colors hover:bg-[#D4AF6A] hover:text-[#0C0B0A]"
+              >
+                View Services &amp; Pricing
+              </Link>
+              <Link
+                to="/book"
+                className="rounded-lg bg-[#D4AF6A] px-4 py-2.5 text-xs font-semibold text-[#0C0B0A] transition-colors hover:bg-[#E5C585]"
+              >
+                Book Appointment
+              </Link>
+            </div>
+          </div>
+        </section>
       </div>
 
       {/* Style Inspection Modal */}
       {activeDesign && (
         <div
+          onClick={closeDesignDetails}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-labelledby="design-modal-title"
         >
-          <div className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-[#171717]">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-xl overflow-hidden rounded-2xl border border-[#E8DFD1]/15 bg-[#141210]"
+          >
             <button
               type="button"
-              onClick={() => setActiveDesign(null)}
+              onClick={closeDesignDetails}
               aria-label="Close style details"
-              className="absolute top-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-[#F5F5F5] hover:text-[#C7A46A]"
+              className="absolute top-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-[#F5F1EA] hover:text-[#D4AF6A]"
             >
               <X className="h-5 w-5" />
             </button>
-            <HaircutVisual design={activeDesign} className="aspect-[4/3] w-full" />
+            <HaircutVisual design={activeDesign} eager className="aspect-[4/3] w-full" />
             <div className="p-6">
-              <p className="text-xs text-[#C7A46A]">
+              <p className="text-xs text-[#D4AF6A]">
                 {activeDesign.category} <span aria-hidden="true">·</span> {activeDesign.maintenanceLevel} Maintenance
               </p>
-              <h2 id="design-modal-title" className="mt-1 font-display text-2xl font-bold text-[#F5F5F5]">
+              <h2 id="design-modal-title" className="mt-1 font-display text-2xl font-bold text-[#F5F1EA]">
                 {activeDesign.name}
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-[#A7A7A7]">
+              <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">
                 {activeDesign.description}
               </p>
-              <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/10 pt-4 text-xs">
+              <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#E8DFD1]/10 pt-4 text-xs">
                 <div>
-                  <span className="text-[#A7A7A7]">Suitable Hair Type</span>
-                  <p className="mt-0.5 font-medium text-[#F5F5F5]">{activeDesign.hairType}</p>
+                  <span className="text-[#A89F91]">Suitable Hair Type</span>
+                  <p className="mt-0.5 font-medium text-[#F5F1EA]">{activeDesign.hairType}</p>
                 </div>
                 <div>
-                  <span className="text-[#A7A7A7]">Maintenance Level</span>
-                  <p className="mt-0.5 font-medium text-[#F5F5F5]">{activeDesign.maintenanceLevel}</p>
+                  <span className="text-[#A89F91]">Maintenance Level</span>
+                  <p className="mt-0.5 font-medium text-[#F5F1EA]">{activeDesign.maintenanceLevel}</p>
                 </div>
               </div>
               <div className="mt-6 flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => setActiveDesign(null)}
-                  className="rounded-lg border border-white/15 px-4 py-2.5 text-sm font-medium text-[#A7A7A7] hover:text-[#F5F5F5]"
+                  onClick={closeDesignDetails}
+                  className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2.5 text-sm font-medium text-[#A89F91] hover:text-[#F5F1EA]"
                 >
                   Close
                 </button>
                 <Link
                   to={`/book?style=${encodeURIComponent(activeDesign.id)}`}
-                  className="rounded-lg bg-[#C7A46A] px-5 py-2.5 text-sm font-semibold text-[#101010] hover:bg-[#D4B47E]"
+                  className="rounded-lg bg-[#D4AF6A] px-5 py-2.5 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
                 >
                   Book This Style
                 </Link>

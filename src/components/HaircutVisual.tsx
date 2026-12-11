@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Scissors } from 'lucide-react';
 import { HaircutDesign } from '../types/studio';
 
 interface HaircutVisualProps {
   design: HaircutDesign;
   className?: string;
+  eager?: boolean;
 }
 
 interface SkinTone {
@@ -24,29 +25,56 @@ const SKIN_TONES: SkinTone[] = [
 ];
 
 const HAIR_PALETTES = [
-  { base: '#141312', mid: '#211D19', shine: '#C7A46A' },
-  { base: '#181512', mid: '#27211B', shine: '#C7A46A' },
+  { base: '#141312', mid: '#211D19', shine: '#D4AF6A' },
+  { base: '#181512', mid: '#27211B', shine: '#D4AF6A' },
   { base: '#111111', mid: '#1E1B18', shine: '#B8945A' },
-  { base: '#1D1814', mid: '#2C241D', shine: '#C7A46A' },
+  { base: '#1D1814', mid: '#2C241D', shine: '#D4AF6A' },
 ];
 
-export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className = '' }) => {
+export const HaircutVisual: React.FC<HaircutVisualProps> = ({
+  design,
+  className = '',
+  eager = false,
+}) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const hasRealImage = Boolean(design.imageUrl && design.imageUrl.trim() && !imgFailed);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [design.imageUrl]);
+
+  const rawUrl = design.imageUrl?.trim() || '';
+  const hasRealImage = Boolean(rawUrl && !imgFailed);
+  const webpUrl =
+    rawUrl.startsWith('/src/assets/haircuts/') && rawUrl.endsWith('.jpg')
+      ? rawUrl.replace(/\.jpg$/i, '.webp')
+      : '';
 
   if (hasRealImage) {
     return (
-      <div className={`relative overflow-hidden bg-[#161616] ${className}`}>
-        <img
-          src={design.imageUrl}
-          alt={`${design.name} haircut portrait`}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover object-[50%_18%] transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101010]/75 via-transparent to-transparent" />
-        <span className="pointer-events-none absolute bottom-2.5 left-3 text-[11px] font-medium tracking-wide text-[#F5F5F5]/85 tabular-nums">
+      <div className={`relative overflow-hidden bg-[#141210] ${className}`}>
+        <picture>
+          {webpUrl && (
+            <source
+              srcSet={webpUrl}
+              type="image/webp"
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 384px"
+            />
+          )}
+          <img
+            src={rawUrl}
+            alt={`${design.name} (${design.category}) — ${design.hairType} men's haircut style`}
+            width={420}
+            height={390}
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 384px"
+            referrerPolicy="no-referrer"
+            loading={eager ? 'eager' : 'lazy'}
+            decoding="async"
+            onError={() => setImgFailed(true)}
+            className="h-full w-full object-cover object-[50%_18%] transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+          />
+        </picture>
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0C0B0A]/80 via-transparent to-transparent" />
+        <span className="pointer-events-none absolute bottom-2.5 left-3 text-[11px] font-medium tracking-wide text-[#F5F1EA]/90 tabular-nums">
           Style #{String(design.sortOrder).padStart(2, '0')} <span aria-hidden="true">·</span> Studio Lookbook
         </span>
       </div>
@@ -310,7 +338,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
 
   return (
     <div
-      className={`relative flex flex-col justify-between overflow-hidden bg-[#151515] border-b border-white/10 ${className}`}
+      className={`relative flex flex-col justify-between overflow-hidden bg-[#141210] border-b border-[#E8DFD1]/10 ${className}`}
     >
       <svg
         viewBox="0 0 320 240"
@@ -320,8 +348,8 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
       >
         <defs>
           <radialGradient id={`glow-${uid}`} cx="50%" cy="42%" r="58%">
-            <stop offset="0%" stopColor="#C7A46A" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="#151515" stopOpacity="0" />
+            <stop offset="0%" stopColor="#D4AF6A" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#141210" stopOpacity="0" />
           </radialGradient>
           <linearGradient id={`skin-${uid}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={skin.top} />
@@ -334,7 +362,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
           </linearGradient>
         </defs>
 
-        <rect width="320" height="240" fill="#151515" />
+        <rect width="320" height="240" fill="#141210" />
         <rect width="320" height="240" fill={`url(#glow-${uid})`} />
 
         {/* Subtle editorial halo arc */}
@@ -343,7 +371,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
           cy="126"
           r={82 + (design.sortOrder % 3) * 3}
           fill="none"
-          stroke="#C7A46A"
+          stroke="#D4AF6A"
           strokeOpacity={strokeOpacity}
           strokeWidth="0.75"
           strokeDasharray="4 6"
@@ -381,7 +409,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
         <path
           d="M137 199 Q160 214 183 199"
           fill="none"
-          stroke="#C7A46A"
+          stroke="#D4AF6A"
           strokeOpacity="0.45"
           strokeWidth="1.3"
         />
@@ -439,7 +467,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
           <path
             d="M116 116 Q125 128 117 140 M204 116 Q195 128 203 140"
             fill="none"
-            stroke="#C7A46A"
+            stroke="#D4AF6A"
             strokeOpacity="0.65"
             strokeWidth="1.2"
           />
@@ -448,7 +476,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
           <path
             d="M120 112 L126 116 L119 121"
             fill="none"
-            stroke="#C7A46A"
+            stroke="#D4AF6A"
             strokeOpacity="0.9"
             strokeWidth="1.4"
             strokeLinecap="round"
@@ -568,7 +596,7 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
         <text
           x="16"
           y="24"
-          fill="#A7A7A7"
+          fill="#A89F91"
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
           letterSpacing="0.06em"
@@ -577,12 +605,12 @@ export const HaircutVisual: React.FC<HaircutVisualProps> = ({ design, className 
         </text>
       </svg>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-[#101010]/90 via-[#101010]/40 to-transparent px-3 py-2.5">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A7A7A7]">
-          <Scissors className="h-3 w-3 text-[#C7A46A]" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-[#0C0B0A]/90 via-[#0C0B0A]/40 to-transparent px-3 py-2.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A89F91]">
+          <Scissors className="h-3 w-3 text-[#D4AF6A]" aria-hidden="true" />
           Sample Reference
         </span>
-        <span className="text-[11px] font-mono tabular-nums text-[#C7A46A]/85">
+        <span className="text-[11px] font-mono tabular-nums text-[#D4AF6A]/85">
           Fade {Math.round(p.fadeHeight * 100)}%
         </span>
       </div>

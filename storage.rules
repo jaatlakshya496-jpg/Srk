@@ -1,0 +1,31 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdminStorage() {
+      return isSignedIn() && (
+        request.auth.token.email == 'maliklakshya30@gmail.com'
+        || request.auth.token.admin == true
+        || firestore.exists(/databases/ai-studio-90fff4d6-69c9-4bc3-bd98-ea2d7070653e/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    match /haircuts/{haircutId}/{fileName} {
+      allow read: if true;
+      allow write: if isAdminStorage()
+        && haircutId.matches('^[a-zA-Z0-9_\\-]{1,128}$')
+        && fileName.matches('^[a-zA-Z0-9._\\-]{1,128}$')
+        && request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isAdminStorage();
+    }
+  }
+}

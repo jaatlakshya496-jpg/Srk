@@ -32,12 +32,12 @@ export const AiFaceAvatar: React.FC<AiFaceAvatarProps> = ({
         <motion.span
           animate={{ rotate: 360 }}
           transition={{ duration: 3.2, repeat: Infinity, ease: 'linear' }}
-          className="pointer-events-none absolute -inset-0.5 rounded-full border border-dashed border-[#C7A46A]/80"
+          className="pointer-events-none absolute -inset-0.5 rounded-full border border-dashed border-[#D4AF6A]/80"
         />
       )}
       <svg
         viewBox="0 0 64 64"
-        className="h-full w-full overflow-hidden rounded-full border border-[#C7A46A]/80 shadow-inner"
+        className="h-full w-full overflow-hidden rounded-full border border-[#D4AF6A]/80 shadow-inner"
       >
         <defs>
           <radialGradient id={bgGradId} cx="50%" cy="35%" r="65%">
@@ -59,7 +59,7 @@ export const AiFaceAvatar: React.FC<AiFaceAvatarProps> = ({
           cy="32"
           r="27"
           fill="none"
-          stroke="#C7A46A"
+          stroke="#D4AF6A"
           strokeOpacity="0.22"
           strokeWidth="0.9"
         />
@@ -72,7 +72,7 @@ export const AiFaceAvatar: React.FC<AiFaceAvatarProps> = ({
         <path
           d="M25.5 48.5 L32 56.5 L38.5 48.5"
           fill="none"
-          stroke="#C7A46A"
+          stroke="#D4AF6A"
           strokeWidth="1.4"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -87,10 +87,10 @@ export const AiFaceAvatar: React.FC<AiFaceAvatarProps> = ({
         {/* Ears & subtle AI gold temple node */}
         <ellipse cx="19.5" cy="32" rx="2.3" ry="3.8" fill="#CCA47C" />
         <ellipse cx="44.5" cy="32" rx="2.3" ry="3.8" fill="#CCA47C" />
-        <circle cx="45.2" cy="31.5" r="1.5" fill="#C7A46A" />
+        <circle cx="45.2" cy="31.5" r="1.5" fill="#D4AF6A" />
         <path
           d="M45.2 31.5 L45.2 26.5"
-          stroke="#C7A46A"
+          stroke="#D4AF6A"
           strokeWidth="1"
           strokeLinecap="round"
           strokeOpacity="0.85"
@@ -111,7 +111,7 @@ export const AiFaceAvatar: React.FC<AiFaceAvatarProps> = ({
         <path
           d="M23.5 17.5 C28 14.2, 35.5 13.8, 40.5 17"
           fill="none"
-          stroke="#C7A46A"
+          stroke="#D4AF6A"
           strokeWidth="1.15"
           strokeLinecap="round"
           strokeOpacity="0.7"

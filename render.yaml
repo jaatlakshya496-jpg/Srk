@@ -15,5 +15,23 @@ services:
         sync: false
       - key: ADMIN_PASSCODE
         sync: false
+      - key: ADMIN_PASSCODE_HASH
+        sync: false
       - key: ADMIN_SESSION_SECRET
         generateValue: true
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_CLIENT_EMAIL
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      - key: OWNER_NOTIFICATION_EMAIL
+        value: maliklakshya30@gmail.com
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false

@@ -5,26 +5,41 @@
   --font-display: "Playfair Display", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --color-obsidian: #101010;
-  --color-charcoal: #171717;
-  --color-graphite: #1E1E1E;
-  --color-gold: #C7A46A;
-  --color-gold-hover: #D4B47E;
-  --color-ivory: #F5F5F5;
-  --color-ash: #A7A7A7;
+  --color-obsidian: #0C0B0A;
+  --color-espresso: #141210;
+  --color-charcoal: #1A1714;
+  --color-graphite: #221E1A;
+  --color-gold: #D4AF6A;
+  --color-gold-hover: #E5C585;
+  --color-ivory: #F5F1EA;
+  --color-ash: #A89F91;
 }
 
 @layer base {
+  :root {
+    --bg-canvas: #0C0B0A;
+    --bg-surface: #141210;
+    --bg-elevated: #1B1815;
+    --border-hairline: rgba(232, 223, 209, 0.1);
+    --border-brass: rgba(212, 175, 106, 0.3);
+    --text-primary: #F5F1EA;
+    --text-secondary: #A89F91;
+    --accent-gold: #D4AF6A;
+    --accent-gold-hover: #E5C585;
+  }
+
   html {
-    background-color: #101010;
-    color: #F5F5F5;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    color-scheme: dark;
   }
 
   body {
     overflow-x: hidden;
     letter-spacing: 0.01em;
+    background-image: radial-gradient(circle at 50% -10%, rgba(212, 175, 106, 0.07), transparent 48%);
   }
 
   h1, h2, h3, .font-display {
@@ -34,6 +49,20 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.studio-surface {
+  background-color: #141210;
+  border: 1px solid rgba(232, 223, 209, 0.1);
+}
+
+.studio-card-hover {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.studio-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgba(212, 175, 106, 0.42);
 }
 
 @keyframes whatsapp-pulse {
@@ -54,11 +83,11 @@
 @keyframes assistant-pulse {
   0%, 100% {
     transform: scale(1);
-    box-shadow: 0 8px 24px rgba(199, 164, 106, 0.16);
+    box-shadow: 0 8px 24px rgba(212, 175, 106, 0.18);
   }
   50% {
     transform: scale(1.04);
-    box-shadow: 0 12px 28px rgba(199, 164, 106, 0.34);
+    box-shadow: 0 12px 28px rgba(212, 175, 106, 0.36);
   }
 }
 
@@ -86,6 +115,9 @@
   .assistant-pulse,
   .ai-eye-blink {
     animation: none;
+  }
+  .studio-card-hover:hover {
+    transform: none;
   }
   html {
     scroll-behavior: auto;

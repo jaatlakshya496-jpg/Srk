@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
+import { SeoHead } from '../components/SeoHead';
+import { getFriendlyErrorMessage, uploadHaircutImageToStorage } from '../lib/firebase';
 import {
   deleteFaqEntry,
   deleteHaircutDesign,
@@ -19,6 +21,7 @@ import {
   fetchAllBookingsAdmin,
   fetchContactMessagesAdmin,
   fetchReviews,
+  safeReadJson,
   saveFaqEntry,
   saveHaircutDesign,
   saveReviewEntry,
@@ -65,24 +68,45 @@ const SERVICE_CATEGORIES: ServiceCategory[] = [
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function localTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxWidth = 720;
-        const scale = Math.min(1, maxWidth / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+        const renderAt = (maxWidth: number, quality: number) => {
+          const scale = Math.min(1, maxWidth / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+        const firstPass = renderAt(720, 0.78);
+        if (!firstPass) {
           reject(new Error('Canvas unsupported'));
           return;
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        if (firstPass.length <= 540000) {
+          resolve(firstPass);
+          return;
+        }
+        const secondPass = renderAt(520, 0.56);
+        if (!secondPass || secondPass.length > 580000) {
+          reject(new Error('Image too large after compression'));
+          return;
+        }
+        resolve(secondPass);
       };
       img.onerror = () => reject(new Error('Invalid image file'));
       img.src = String(reader.result);
@@ -92,7 +116,7 @@ function compressImageFile(file: File): Promise<string> {
   });
 }
 
-export const AdminPortalPage: React.FC = () => {
+const AdminPortalInner: React.FC = () => {
   const {
     user,
     authReady,
@@ -114,6 +138,8 @@ export const AdminPortalPage: React.FC = () => {
   const [passcodeConfirm, setPasscodeConfirm] = useState('');
   const [passcodeError, setPasscodeError] = useState('');
   const [passcodeSubmitting, setPasscodeSubmitting] = useState(false);
+  const [googleSignInLoading, setGoogleSignInLoading] = useState(false);
+  const [googleSignInError, setGoogleSignInError] = useState('');
 
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [allReviews, setAllReviews] = useState<ReviewEntry[]>([]);
@@ -121,6 +147,20 @@ export const AdminPortalPage: React.FC = () => {
   const [statusBanner, setStatusBanner] = useState('');
   const [errorBanner, setErrorBanner] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    title: string;
+    detail: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
+
+  const [passcodeRotate, setPasscodeRotate] = useState({
+    currentPasscode: '',
+    newPasscode: '',
+    confirmNewPasscode: '',
+  });
+  const [rotatingPasscode, setRotatingPasscode] = useState(false);
 
   // Bookings filters
   const [bookingSearch, setBookingSearch] = useState('');
@@ -129,6 +169,7 @@ export const AdminPortalPage: React.FC = () => {
   const [rescheduleTarget, setRescheduleTarget] = useState<BookingRecord | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduleBarber, setRescheduleBarber] = useState('');
 
   // Haircuts management
   const [haircutSearch, setHaircutSearch] = useState('');
@@ -175,13 +216,27 @@ export const AdminPortalPage: React.FC = () => {
       setAllReviews(revs);
       setMessages(msgs);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed to load admin records.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed to load admin records.'));
     }
   }, [isAdmin]);
 
   useEffect(() => {
     void loadAdminData();
   }, [loadAdminData]);
+
+  useEffect(() => {
+    if (!editingHaircut && !editingService && !rescheduleTarget && !deleteConfirm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditingHaircut(null);
+        setEditingService(null);
+        setRescheduleTarget(null);
+        setDeleteConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingHaircut, editingService, rescheduleTarget, deleteConfirm]);
 
   const notify = (msg: string) => {
     setErrorBanner('');
@@ -190,7 +245,7 @@ export const AdminPortalPage: React.FC = () => {
   };
 
   // KPI Metrics
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = localTodayIsoDate();
   const kpis = useMemo(() => {
     const total = bookings.length;
     const todays = bookings.filter((b) => b.date === todayStr).length;
@@ -231,30 +286,55 @@ export const AdminPortalPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    async function checkPasscodeMode() {
+    async function checkPasscodeModeAndSession() {
       try {
-        const res = await fetch('/api/admin/passcode-status');
-        const data = (await res.json()) as { mode?: 'unclaimed' | 'claimed' | 'env' };
-        if (!cancelled && data.mode) {
-          setPasscodeMode(data.mode);
+        const [statusRes, sessionRes] = await Promise.all([
+          fetch('/api/admin/passcode-status', { credentials: 'include' }),
+          fetch('/api/admin/verify-session', { method: 'POST', credentials: 'include' }),
+        ]);
+        const statusData = await safeReadJson<{ mode?: 'unclaimed' | 'claimed' | 'env' }>(statusRes);
+        const sessionData = await safeReadJson<{ valid?: boolean }>(sessionRes);
+
+        if (!cancelled) {
+          setPasscodeMode(statusRes.ok && statusData.mode ? statusData.mode : 'env');
+          if (sessionRes.ok && sessionData.valid) {
+            setAdminBearerToken('cookie-session');
+          }
         }
       } catch {
         if (!cancelled) setPasscodeMode('env');
       }
     }
-    void checkPasscodeMode();
+    void checkPasscodeModeAndSession();
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const handleAdminLogout = async () => {
+    try {
+      await fetch('/api/admin/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers:
+          adminBearerToken && adminBearerToken !== 'cookie-session'
+            ? { Authorization: `Bearer ${adminBearerToken}` }
+            : undefined,
+      });
+    } catch {
+      // ignore network error on logout cleanup
+    }
+    setAdminBearerToken(null);
+    await signOutAdmin();
+  };
 
   const handlePasscodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasscodeError('');
 
     if (passcodeMode === 'unclaimed') {
-      if (passcodeInput.trim().length < 6) {
-        setPasscodeError('Choose a passcode of at least 6 characters.');
+      if (passcodeInput.trim().length < 8) {
+        setPasscodeError('Choose a strong passcode of at least 8 characters.');
         return;
       }
       if (passcodeInput !== passcodeConfirm) {
@@ -265,10 +345,11 @@ export const AdminPortalPage: React.FC = () => {
       try {
         const res = await fetch('/api/admin/claim-passcode', {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ passcode: passcodeInput.trim() }),
         });
-        const data = (await res.json()) as { token?: string; error?: string };
+        const data = await safeReadJson<{ token?: string; error?: string }>(res);
         if (!res.ok || !data.token) {
           setPasscodeError(data.error || 'Could not save passcode.');
           return;
@@ -289,10 +370,11 @@ export const AdminPortalPage: React.FC = () => {
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: passcodeInput.trim() }),
       });
-      const data = (await res.json()) as { token?: string; error?: string };
+      const data = await safeReadJson<{ token?: string; error?: string }>(res);
       if (!res.ok || !data.token) {
         setPasscodeError(data.error || 'Incorrect admin passcode.');
         return;
@@ -308,7 +390,7 @@ export const AdminPortalPage: React.FC = () => {
 
   if (!authReady || passcodeMode === 'loading') {
     return (
-      <main className="flex min-h-[70vh] items-center justify-center bg-[#101010] text-[#A7A7A7]">
+      <main className="flex min-h-[70vh] items-center justify-center bg-[#0C0B0A] text-[#A89F91]">
         Verifying session...
       </main>
     );
@@ -316,15 +398,15 @@ export const AdminPortalPage: React.FC = () => {
 
   if (!adminBearerToken) {
     return (
-      <main className="flex min-h-[80vh] items-center justify-center bg-[#101010] px-4 py-16">
-        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#171717] p-8">
-          <Shield className="mx-auto h-10 w-10 text-[#C7A46A]" aria-hidden="true" />
-          <h1 className="mt-4 text-center font-display text-3xl font-bold text-[#F5F5F5]">
+      <main className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
+        <div className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-8">
+          <Shield className="mx-auto h-10 w-10 text-[#D4AF6A]" aria-hidden="true" />
+          <h1 className="mt-4 text-center font-display text-3xl font-bold text-[#F5F1EA]">
             {passcodeMode === 'unclaimed'
               ? 'Set Admin Passcode'
               : 'SRKDOST Admin Login'}
           </h1>
-          <p className="mt-2 text-center text-sm text-[#A7A7A7]">
+          <p className="mt-2 text-center text-sm text-[#A89F91]">
             {passcodeMode === 'unclaimed'
               ? 'First-run setup: create your studio admin passcode. For production, configure ADMIN_PASSCODE in Settings > Secrets.'
               : 'Enter your server-verified studio admin passcode to unlock the Admin Portal.'}
@@ -332,7 +414,7 @@ export const AdminPortalPage: React.FC = () => {
 
           <form onSubmit={handlePasscodeSubmit} className="mt-6 space-y-4">
             <div>
-              <label htmlFor="admin-passcode" className="block text-xs font-medium text-[#A7A7A7]">
+              <label htmlFor="admin-passcode" className="block text-xs font-medium text-[#A89F91]">
                 Admin Passcode
               </label>
               <input
@@ -343,13 +425,13 @@ export const AdminPortalPage: React.FC = () => {
                 value={passcodeInput}
                 onChange={(e) => setPasscodeInput(e.target.value)}
                 placeholder="Enter passcode"
-                className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
               />
             </div>
 
             {passcodeMode === 'unclaimed' && (
               <div>
-                <label htmlFor="admin-passcode-confirm" className="block text-xs font-medium text-[#A7A7A7]">
+                <label htmlFor="admin-passcode-confirm" className="block text-xs font-medium text-[#A89F91]">
                   Confirm Passcode
                 </label>
                 <input
@@ -359,7 +441,7 @@ export const AdminPortalPage: React.FC = () => {
                   value={passcodeConfirm}
                   onChange={(e) => setPasscodeConfirm(e.target.value)}
                   placeholder="Re-enter passcode"
-                  className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3.5 py-2.5 text-sm text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                 />
               </div>
             )}
@@ -369,7 +451,7 @@ export const AdminPortalPage: React.FC = () => {
             <button
               type="submit"
               disabled={passcodeSubmitting}
-              className="w-full rounded-lg bg-[#C7A46A] px-6 py-3 text-sm font-semibold text-[#101010] hover:bg-[#D4B47E] disabled:opacity-60"
+              className="w-full rounded-lg bg-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585] disabled:opacity-60"
             >
               {passcodeSubmitting
                 ? 'Verifying...'
@@ -384,22 +466,50 @@ export const AdminPortalPage: React.FC = () => {
   }
 
   if (!user) {
+    const handleGoogleConnect = async () => {
+      if (googleSignInLoading) return;
+      setGoogleSignInError('');
+      setGoogleSignInLoading(true);
+      try {
+        await signInAdmin();
+      } catch (err) {
+        setGoogleSignInError(
+          getFriendlyErrorMessage(err, 'Unable to sign in with Google right now.')
+        );
+      } finally {
+        setGoogleSignInLoading(false);
+      }
+    };
+
     return (
-      <main className="flex min-h-[80vh] items-center justify-center bg-[#101010] px-4 py-16">
-        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#171717] p-8 text-center">
-          <Shield className="mx-auto h-10 w-10 text-[#C7A46A]" aria-hidden="true" />
-          <h1 className="mt-4 font-display text-3xl font-bold text-[#F5F5F5]">
+      <main className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
+        <div className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-8 text-center">
+          <Shield className="mx-auto h-10 w-10 text-[#D4AF6A]" aria-hidden="true" />
+          <h1 className="mt-4 font-display text-3xl font-bold text-[#F5F1EA]">
             Connect Studio Account
           </h1>
-          <p className="mt-2 text-sm text-[#A7A7A7]">
+          <p className="mt-2 text-sm text-[#A89F91]">
             Passcode verified. Now sign in with your authorized studio Google account to unlock Firestore database writes.
           </p>
+          {googleSignInError && (
+            <p className="mt-4 rounded-lg border border-red-400/30 bg-red-500/10 p-3 text-xs text-red-300">
+              {googleSignInError}
+            </p>
+          )}
           <button
             type="button"
-            onClick={() => void signInAdmin()}
-            className="mt-6 w-full rounded-lg bg-[#C7A46A] px-6 py-3 text-sm font-semibold text-[#101010] hover:bg-[#D4B47E]"
+            disabled={googleSignInLoading}
+            onClick={() => void handleGoogleConnect()}
+            className="mt-6 w-full rounded-lg bg-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585] disabled:opacity-60"
           >
-            Sign In with Google
+            {googleSignInLoading ? 'Connecting...' : 'Sign In with Google'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleAdminLogout()}
+            className="mt-3 w-full rounded-lg border border-[#E8DFD1]/15 px-6 py-2.5 text-xs font-medium text-[#A89F91] hover:text-[#F5F1EA]"
+          >
+            Lock Admin Login
           </button>
         </div>
       </main>
@@ -408,22 +518,19 @@ export const AdminPortalPage: React.FC = () => {
 
   if (!isAdmin) {
     return (
-      <main className="flex min-h-[80vh] items-center justify-center bg-[#101010] px-4 py-16">
-        <div className="w-full max-w-md rounded-2xl border border-red-400/30 bg-[#171717] p-8 text-center">
+      <main className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
+        <div className="w-full max-w-md rounded-2xl border border-red-400/30 bg-[#141210] p-8 text-center">
           <Shield className="mx-auto h-10 w-10 text-red-400" aria-hidden="true" />
-          <h1 className="mt-4 font-display text-2xl font-bold text-[#F5F5F5]">
+          <h1 className="mt-4 font-display text-2xl font-bold text-[#F5F1EA]">
             Administrator Access Required
           </h1>
-          <p className="mt-2 text-sm text-[#A7A7A7]">
-            Signed in as <span className="text-[#F5F5F5]">{user.email}</span>, which is not authorized for SRKDOST Admin Portal access.
+          <p className="mt-2 text-sm text-[#A89F91]">
+            Signed in as <span className="text-[#F5F1EA]">{user.email}</span>, which is not authorized for SRKDOST Admin Portal access.
           </p>
           <button
             type="button"
-            onClick={() => {
-              setAdminBearerToken(null);
-              void signOutAdmin();
-            }}
-            className="mt-6 inline-flex items-center gap-2 rounded-lg border border-white/15 px-5 py-2.5 text-sm font-semibold text-[#F5F5F5] hover:border-[#C7A46A]"
+            onClick={() => void handleAdminLogout()}
+            className="mt-6 inline-flex items-center gap-2 rounded-lg border border-[#E8DFD1]/15 px-5 py-2.5 text-sm font-semibold text-[#F5F1EA] hover:border-[#D4AF6A]"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Sign Out
@@ -440,7 +547,7 @@ export const AdminPortalPage: React.FC = () => {
       await loadAdminData();
       notify(`Booking ${b.bookingCode} updated to ${status}.`);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Update failed.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Booking status update failed.'));
     } finally {
       setBusy(false);
     }
@@ -448,19 +555,28 @@ export const AdminPortalPage: React.FC = () => {
 
   const handleConfirmReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleTarget || !rescheduleDate || !rescheduleTime) return;
+    if (!rescheduleTarget || !rescheduleDate || !rescheduleTime) {
+      setErrorBanner('Please select both a valid reschedule date and time.');
+      return;
+    }
+    if (rescheduleDate < localTodayIsoDate()) {
+      setErrorBanner('Reschedule date cannot be in the past.');
+      return;
+    }
     setBusy(true);
     try {
       await updateBookingAdmin(rescheduleTarget, {
         date: rescheduleDate,
         timeSlot: rescheduleTime,
+        barberName: rescheduleBarber || rescheduleTarget.barberName,
         status: 'Confirmed',
       });
+      const code = rescheduleTarget.bookingCode;
       setRescheduleTarget(null);
       await loadAdminData();
-      notify(`Booking ${rescheduleTarget.bookingCode} rescheduled to ${rescheduleDate} ${rescheduleTime}.`);
+      notify(`Booking ${code} rescheduled to ${rescheduleDate} ${rescheduleTime}.`);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Reschedule failed.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Reschedule failed.'));
     } finally {
       setBusy(false);
     }
@@ -473,27 +589,88 @@ export const AdminPortalPage: React.FC = () => {
     try {
       await saveHaircutDesign(editingHaircut);
       await refreshPublicData();
+      const savedName = editingHaircut.name.trim();
       setEditingHaircut(null);
-      notify(`Saved haircut design "${editingHaircut.name}".`);
+      notify(`Saved haircut design "${savedName}".`);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed saving haircut.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed saving haircut.'));
     } finally {
       setBusy(false);
     }
   };
 
+  const handleToggleHaircutFeatured = async (h: HaircutDesign) => {
+    setBusy(true);
+    try {
+      await saveHaircutDesign({ ...h, featured: !h.featured });
+      await refreshPublicData();
+      notify(`"${h.name}" ${!h.featured ? 'marked as featured' : 'removed from featured'}.`);
+    } catch (err) {
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed updating featured status.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleHaircutActive = async (h: HaircutDesign) => {
+    setBusy(true);
+    try {
+      await saveHaircutDesign({ ...h, active: !h.active });
+      await refreshPublicData();
+      notify(`"${h.name}" is now ${!h.active ? 'visible' : 'hidden'} in the gallery.`);
+    } catch (err) {
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed updating haircut visibility.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteHaircut = (h: HaircutDesign) => {
+    setDeleteConfirm({
+      title: 'Delete Haircut Design?',
+      detail: `Remove custom haircut "${h.name}" permanently from the studio catalog?`,
+      confirmLabel: 'Delete Haircut',
+      action: async () => {
+        await deleteHaircutDesign(h.id);
+        await refreshPublicData();
+        notify(`Deleted custom haircut "${h.name}".`);
+      },
+    });
+  };
+
   const handleHaircutPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editingHaircut) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setErrorBanner('Please upload a JPG, PNG, or WebP image file.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorBanner('Please choose an image smaller than 5 MB.');
+      return;
+    }
+    setUploadingPhoto(true);
+    setErrorBanner('');
     try {
-      const dataUrl = await compressImageFile(file);
+      let resolvedUrl = '';
+      if (file.size <= 2 * 1024 * 1024) {
+        try {
+          resolvedUrl = await uploadHaircutImageToStorage(editingHaircut.id, file);
+        } catch {
+          resolvedUrl = await compressImageFile(file);
+        }
+      } else {
+        resolvedUrl = await compressImageFile(file);
+      }
       setEditingHaircut({
         ...editingHaircut,
-        imageUrl: dataUrl,
+        imageUrl: resolvedUrl,
         imageIsPlaceholder: false,
       });
     } catch {
-      setErrorBanner('Could not process image file. Please select a valid JPG or PNG.');
+      setErrorBanner('Could not process image file. Please select a valid JPG, PNG, or WebP file.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -504,13 +681,27 @@ export const AdminPortalPage: React.FC = () => {
     try {
       await saveServiceItem(editingService);
       await refreshPublicData();
+      const savedName = editingService.name.trim();
       setEditingService(null);
-      notify(`Saved service "${editingService.name}".`);
+      notify(`Saved service "${savedName}".`);
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed saving service.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed saving service.'));
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleDeleteService = (s: ServiceItem) => {
+    setDeleteConfirm({
+      title: 'Delete Service?',
+      detail: `Remove "${s.name}" from the Services & Booking menu?`,
+      confirmLabel: 'Delete Service',
+      action: async () => {
+        await deleteServiceItem(s.id);
+        await refreshPublicData();
+        notify(`Deleted service "${s.name}".`);
+      },
+    });
   };
 
   const handleSaveAvailability = async (e: React.FormEvent) => {
@@ -521,7 +712,7 @@ export const AdminPortalPage: React.FC = () => {
       await refreshPublicData();
       notify('Studio availability & scheduling rules updated.');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed saving availability.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed saving availability.'));
     } finally {
       setBusy(false);
     }
@@ -535,7 +726,7 @@ export const AdminPortalPage: React.FC = () => {
       await refreshPublicData();
       notify('Studio content saved.');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed saving content.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed saving content.'));
     } finally {
       setBusy(false);
     }
@@ -543,7 +734,10 @@ export const AdminPortalPage: React.FC = () => {
 
   const handleAddFaq = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFaq.question.trim() || !newFaq.answer.trim()) return;
+    if (newFaq.question.trim().length < 5 || newFaq.answer.trim().length < 5) {
+      setErrorBanner('FAQ question and answer must each be at least 5 characters.');
+      return;
+    }
     setBusy(true);
     try {
       const item: FaqEntry = {
@@ -559,15 +753,31 @@ export const AdminPortalPage: React.FC = () => {
       setNewFaq({ question: '', answer: '', category: 'Booking' });
       notify('FAQ entry published.');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed adding FAQ.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed adding FAQ.'));
     } finally {
       setBusy(false);
     }
   };
 
+  const handleDeleteFaq = (f: FaqEntry) => {
+    setDeleteConfirm({
+      title: 'Remove FAQ Entry?',
+      detail: `Delete the question "${f.question}" from the public FAQ page?`,
+      confirmLabel: 'Remove FAQ',
+      action: async () => {
+        await deleteFaqEntry(f.id);
+        await refreshPublicData();
+        notify('FAQ entry removed.');
+      },
+    });
+  };
+
   const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newReview.authorName.trim() || !newReview.comment.trim()) return;
+    if (newReview.authorName.trim().length < 2 || newReview.comment.trim().length < 5) {
+      setErrorBanner('Client name must be at least 2 characters and review comment at least 5 characters.');
+      return;
+    }
     setBusy(true);
     try {
       await saveReviewEntry({
@@ -589,33 +799,116 @@ export const AdminPortalPage: React.FC = () => {
       });
       notify('Customer review saved.');
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Failed saving review.');
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed saving review.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteReview = (r: ReviewEntry) => {
+    setDeleteConfirm({
+      title: 'Delete Client Review?',
+      detail: `Remove the review from "${r.authorName}" permanently?`,
+      confirmLabel: 'Delete Review',
+      action: async () => {
+        await deleteReviewEntry(r.id);
+        await loadAdminData();
+        await refreshPublicData();
+        notify(`Deleted review from ${r.authorName}.`);
+      },
+    });
+  };
+
+  const handleRotatePasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorBanner('');
+    if (!passcodeRotate.currentPasscode.trim()) {
+      setErrorBanner('Enter your current admin passcode.');
+      return;
+    }
+    if (passcodeRotate.newPasscode.trim().length < 8) {
+      setErrorBanner('New passcode must be at least 8 characters.');
+      return;
+    }
+    if (passcodeRotate.newPasscode !== passcodeRotate.confirmNewPasscode) {
+      setErrorBanner('New passcodes do not match.');
+      return;
+    }
+    setRotatingPasscode(true);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/rotate-passcode', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Firebase-Id-Token': idToken,
+          ...(adminBearerToken && adminBearerToken !== 'cookie-session'
+            ? { Authorization: `Bearer ${adminBearerToken}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          currentPasscode: passcodeRotate.currentPasscode.trim(),
+          newPasscode: passcodeRotate.newPasscode.trim(),
+        }),
+      });
+      const data = await safeReadJson<{
+        updated?: boolean;
+        token?: string;
+        persistedToDatabase?: boolean;
+        error?: string;
+      }>(res);
+      if (!res.ok || !data.updated) {
+        setErrorBanner(data.error || 'Could not update admin passcode.');
+        return;
+      }
+      if (data.token) setAdminBearerToken(data.token);
+      setPasscodeMode('claimed');
+      setPasscodeRotate({ currentPasscode: '', newPasscode: '', confirmNewPasscode: '' });
+      notify(
+        data.persistedToDatabase
+          ? 'Admin passcode updated and persisted to database.'
+          : 'Admin passcode updated for active runtime. Set ADMIN_PASSCODE in production secrets to persist across redeployments.'
+      );
+    } catch {
+      setErrorBanner('Unable to update admin passcode right now.');
+    } finally {
+      setRotatingPasscode(false);
+    }
+  };
+
+  const handleToggleMessageStatus = async (m: ContactMessage) => {
+    const nextStatus = m.status === 'Resolved' ? 'New' : 'Resolved';
+    setBusy(true);
+    try {
+      await updateContactMessageStatus(m.id, nextStatus);
+      await loadAdminData();
+      notify(`Enquiry marked as ${nextStatus}.`);
+    } catch (err) {
+      setErrorBanner(getFriendlyErrorMessage(err, 'Failed updating enquiry status.'));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <main className="min-h-screen bg-[#101010] py-10 text-[#F5F5F5]">
+    <main className="min-h-screen bg-[#0C0B0A] py-10 text-[#F5F1EA]">
       <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8">
         {/* Admin Header */}
-        <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-6 sm:flex-row sm:items-center">
+        <div className="flex flex-col justify-between gap-4 border-b border-[#E8DFD1]/10 pb-6 sm:flex-row sm:items-center">
           <div>
-            <p className="text-xs font-semibold tracking-[0.2em] text-[#C7A46A] uppercase">
+            <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
               Studio Operations
             </p>
-            <h1 className="mt-1 font-display text-3xl font-bold text-[#F5F5F5]">
+            <h1 className="mt-1 font-display text-3xl font-bold text-[#F5F1EA]">
               SRKDOST Admin Portal
             </h1>
-            <p className="mt-1 text-xs text-[#A7A7A7]">Signed in as {user.email}</p>
+            <p className="mt-1 text-xs text-[#A89F91]">Signed in as {user.email}</p>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setAdminBearerToken(null);
-              void signOutAdmin();
-            }}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-4 py-2 text-xs font-semibold text-[#F5F5F5] hover:border-[#C7A46A] self-start sm:self-auto"
+            onClick={() => void handleAdminLogout()}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] hover:border-[#D4AF6A] self-start sm:self-auto"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Logout
@@ -623,7 +916,7 @@ export const AdminPortalPage: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mt-6 flex flex-wrap gap-2 border-b border-white/10 pb-4">
+        <div className="mt-6 flex flex-wrap gap-2 border-b border-[#E8DFD1]/10 pb-4">
           {(
             [
               { id: 'dashboard', label: 'Dashboard' },
@@ -640,8 +933,8 @@ export const AdminPortalPage: React.FC = () => {
               onClick={() => setTab(t.id)}
               className={`rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 tab === t.id
-                  ? 'bg-[#C7A46A] text-[#101010]'
-                  : 'border border-white/10 bg-[#171717] text-[#A7A7A7] hover:text-[#F5F5F5]'
+                  ? 'bg-[#D4AF6A] text-[#0C0B0A]'
+                  : 'border border-[#E8DFD1]/10 bg-[#141210] text-[#A89F91] hover:text-[#F5F1EA]'
               }`}
             >
               {t.label}
@@ -674,28 +967,28 @@ export const AdminPortalPage: React.FC = () => {
               ].map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-xl border border-white/10 bg-[#171717] p-5"
+                  className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-5"
                 >
-                  <p className="text-xs text-[#A7A7A7]">{stat.label}</p>
-                  <p className="mt-2 font-mono text-3xl font-semibold tabular-nums text-[#F5F5F5]">
+                  <p className="text-xs text-[#A89F91]">{stat.label}</p>
+                  <p className="mt-2 font-mono text-3xl font-semibold tabular-nums text-[#F5F1EA]">
                     {stat.value}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-              <h2 className="font-display text-xl font-semibold text-[#F5F5F5]">
+            <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
                 Upcoming Appointments
               </h2>
               {kpis.upcoming.length === 0 ? (
-                <p className="mt-4 text-sm text-[#A7A7A7]">
+                <p className="mt-4 text-sm text-[#A89F91]">
                   No upcoming pending or confirmed appointments yet.
                 </p>
               ) : (
                 <div className="mt-4 overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-white/10 text-[#A7A7A7]">
+                    <thead className="border-b border-[#E8DFD1]/10 text-[#A89F91]">
                       <tr>
                         <th className="py-2.5 pr-4">Booking ID</th>
                         <th className="py-2.5 pr-4">Client</th>
@@ -704,18 +997,18 @@ export const AdminPortalPage: React.FC = () => {
                         <th className="py-2.5">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/10">
+                    <tbody className="divide-y divide-[#E8DFD1]/10">
                       {kpis.upcoming.map((b) => (
                         <tr key={b.bookingCode}>
-                          <td className="py-3 pr-4 font-mono text-[#C7A46A]">{b.bookingCode}</td>
-                          <td className="py-3 pr-4 font-medium text-[#F5F5F5]">{b.customerName}</td>
-                          <td className="py-3 pr-4 text-[#A7A7A7]">
+                          <td className="py-3 pr-4 font-mono text-[#D4AF6A]">{b.bookingCode}</td>
+                          <td className="py-3 pr-4 font-medium text-[#F5F1EA]">{b.customerName}</td>
+                          <td className="py-3 pr-4 text-[#A89F91]">
                             {b.haircutName} · {b.serviceName}
                           </td>
-                          <td className="py-3 pr-4 font-mono tabular-nums text-[#F5F5F5]">
+                          <td className="py-3 pr-4 font-mono tabular-nums text-[#F5F1EA]">
                             {b.date} {b.timeSlot}
                           </td>
-                          <td className="py-3 font-medium text-[#F5F5F5]">{b.status}</td>
+                          <td className="py-3 font-medium text-[#F5F1EA]">{b.status}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -731,25 +1024,25 @@ export const AdminPortalPage: React.FC = () => {
           <section className="mt-8 space-y-6">
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex-1 min-w-[220px]">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#A7A7A7]" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#A89F91]" />
                 <input
                   type="search"
                   value={bookingSearch}
                   onChange={(e) => setBookingSearch(e.target.value)}
                   placeholder="Search by Booking ID, name, or phone..."
-                  className="w-full rounded-lg border border-white/10 bg-[#171717] py-2 pr-3 pl-9 text-xs text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                  className="w-full rounded-lg border border-[#E8DFD1]/10 bg-[#141210] py-2 pr-3 pl-9 text-xs text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                 />
               </div>
               <input
                 type="date"
                 value={bookingDateFilter}
                 onChange={(e) => setBookingDateFilter(e.target.value)}
-                className="rounded-lg border border-white/10 bg-[#171717] px-3 py-2 font-mono text-xs text-[#F5F5F5]"
+                className="rounded-lg border border-[#E8DFD1]/10 bg-[#141210] px-3 py-2 font-mono text-xs text-[#F5F1EA]"
               />
               <select
                 value={bookingStatusFilter}
                 onChange={(e) => setBookingStatusFilter(e.target.value as 'ALL' | BookingStatus)}
-                className="rounded-lg border border-white/10 bg-[#171717] px-3 py-2 text-xs text-[#F5F5F5]"
+                className="rounded-lg border border-[#E8DFD1]/10 bg-[#141210] px-3 py-2 text-xs text-[#F5F1EA]"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="Pending">Pending</option>
@@ -758,10 +1051,23 @@ export const AdminPortalPage: React.FC = () => {
                 <option value="Cancelled">Cancelled</option>
                 <option value="Rejected">Rejected</option>
               </select>
+              {(bookingSearch || bookingDateFilter || bookingStatusFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookingSearch('');
+                    setBookingDateFilter('');
+                    setBookingStatusFilter('ALL');
+                  }}
+                  className="rounded-lg border border-[#E8DFD1]/15 px-3 py-2 text-xs font-medium text-[#D4AF6A] hover:border-[#D4AF6A]"
+                >
+                  Clear Filters
+                </button>
+              )}
             </div>
 
             {filteredBookings.length === 0 ? (
-              <div className="rounded-xl border border-white/10 bg-[#171717] p-8 text-center text-sm text-[#A7A7A7]">
+              <div className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-8 text-center text-sm text-[#A89F91]">
                 No bookings found matching your filters.
               </div>
             ) : (
@@ -769,16 +1075,16 @@ export const AdminPortalPage: React.FC = () => {
                 {filteredBookings.map((b) => (
                   <div
                     key={b.bookingCode}
-                    className="rounded-xl border border-white/10 bg-[#171717] p-5"
+                    className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-5"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-3 text-xs">
-                          <span className="font-mono font-semibold text-[#C7A46A]">
+                          <span className="font-mono font-semibold text-[#D4AF6A]">
                             {b.bookingCode}
                           </span>
-                          <span className="text-[#A7A7A7]">·</span>
-                          <span className="font-semibold text-[#F5F5F5]">{b.status}</span>
+                          <span className="text-[#A89F91]">·</span>
+                          <span className="font-semibold text-[#F5F1EA]">{b.status}</span>
                           {b.cancelRequested && (
                             <span className="text-red-300">· Customer requested cancellation</span>
                           )}
@@ -788,20 +1094,20 @@ export const AdminPortalPage: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <h3 className="mt-1.5 text-base font-semibold text-[#F5F5F5]">
+                        <h3 className="mt-1.5 text-base font-semibold text-[#F5F1EA]">
                           {b.customerName}{' '}
-                          <span className="font-mono text-xs font-normal text-[#A7A7A7]">
+                          <span className="font-mono text-xs font-normal text-[#A89F91]">
                             ({b.customerPhone})
                           </span>
                         </h3>
-                        <p className="mt-1 text-xs text-[#A7A7A7]">
-                          {b.serviceName} · Style: <span className="text-[#F5F5F5]">{b.haircutName}</span> · Barber: {b.barberName}
+                        <p className="mt-1 text-xs text-[#A89F91]">
+                          {b.serviceName} · Style: <span className="text-[#F5F1EA]">{b.haircutName}</span> · Barber: {b.barberName}
                         </p>
-                        <p className="mt-1 font-mono text-xs tabular-nums text-[#C7A46A]">
+                        <p className="mt-1 font-mono text-xs tabular-nums text-[#D4AF6A]">
                           {b.date} at {b.timeSlot}
                         </p>
                         {b.notes && (
-                          <p className="mt-2 text-xs text-[#A7A7A7]">Notes: {b.notes}</p>
+                          <p className="mt-2 text-xs text-[#A89F91]">Notes: {b.notes}</p>
                         )}
                       </div>
 
@@ -811,7 +1117,7 @@ export const AdminPortalPage: React.FC = () => {
                             type="button"
                             disabled={busy}
                             onClick={() => void handleBookingStatus(b, 'Confirmed')}
-                            className="rounded-lg bg-[#C7A46A] px-3 py-1.5 text-xs font-semibold text-[#101010] hover:bg-[#D4B47E]"
+                            className="rounded-lg bg-[#D4AF6A] px-3 py-1.5 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
                           >
                             Confirm
                           </button>
@@ -825,8 +1131,9 @@ export const AdminPortalPage: React.FC = () => {
                                 setRescheduleTarget(b);
                                 setRescheduleDate(b.date);
                                 setRescheduleTime(b.timeSlot);
+                                setRescheduleBarber(b.barberName);
                               }}
-                              className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-medium text-[#F5F5F5] hover:border-[#C7A46A]"
+                              className="rounded-lg border border-[#E8DFD1]/15 px-3 py-1.5 text-xs font-medium text-[#F5F1EA] hover:border-[#D4AF6A]"
                             >
                               Reschedule
                             </button>
@@ -867,13 +1174,13 @@ export const AdminPortalPage: React.FC = () => {
           <section className="mt-8 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="relative flex-1 max-w-md">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#A7A7A7]" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#A89F91]" />
                 <input
                   type="search"
                   value={haircutSearch}
                   onChange={(e) => setHaircutSearch(e.target.value)}
                   placeholder="Search 70 haircut designs..."
-                  className="w-full rounded-lg border border-white/10 bg-[#171717] py-2 pr-3 pl-9 text-xs text-[#F5F5F5] focus:border-[#C7A46A] focus:outline-none"
+                  className="w-full rounded-lg border border-[#E8DFD1]/10 bg-[#141210] py-2 pr-3 pl-9 text-xs text-[#F5F1EA] focus:border-[#D4AF6A] focus:outline-none"
                 />
               </div>
 
@@ -903,7 +1210,7 @@ export const AdminPortalPage: React.FC = () => {
                     },
                   })
                 }
-                className="inline-flex items-center gap-2 rounded-lg bg-[#C7A46A] px-4 py-2 text-xs font-semibold text-[#101010] hover:bg-[#D4B47E]"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Add Haircut Design
@@ -914,58 +1221,50 @@ export const AdminPortalPage: React.FC = () => {
               {filteredHaircuts.map((h) => (
                 <div
                   key={h.id}
-                  className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#171717] p-4"
+                  className="flex flex-col justify-between rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-4"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-[11px] text-[#A7A7A7]">
+                        <p className="text-[11px] text-[#A89F91]">
                           #{h.sortOrder} · {h.category}
                         </p>
-                        <h3 className="mt-0.5 font-display text-lg font-semibold text-[#F5F5F5]">
+                        <h3 className="mt-0.5 font-display text-lg font-semibold text-[#F5F1EA]">
                           {h.name}
                         </h3>
                       </div>
-                      <span className="text-[11px] font-medium text-[#C7A46A]">
+                      <span className="text-[11px] font-medium text-[#D4AF6A]">
                         {h.active ? 'Active' : 'Hidden'}
                         {h.featured ? ' · Featured' : ''}
                       </span>
                     </div>
-                    <p className="mt-2 line-clamp-2 text-xs text-[#A7A7A7]">{h.description}</p>
-                    <p className="mt-2 text-[11px] text-[#A7A7A7]">
+                    <p className="mt-2 line-clamp-2 text-xs text-[#A89F91]">{h.description}</p>
+                    <p className="mt-2 text-[11px] text-[#A89F91]">
                       {h.hairType} · {h.maintenanceLevel}
                     </p>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-[#E8DFD1]/10 pt-3">
                     <button
                       type="button"
                       onClick={() => setEditingHaircut(h)}
-                      className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-[#F5F5F5] hover:border-[#C7A46A]"
+                      className="rounded-md border border-[#E8DFD1]/15 px-3 py-1.5 text-xs font-medium text-[#F5F1EA] hover:border-[#D4AF6A]"
                     >
                       Edit / Photo
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        void saveHaircutDesign({ ...h, featured: !h.featured }).then(() =>
-                          refreshPublicData()
-                        )
-                      }
-                      className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-[#C7A46A] hover:border-[#C7A46A]"
+                      onClick={() => void handleToggleHaircutFeatured(h)}
+                      className="rounded-md border border-[#E8DFD1]/15 px-3 py-1.5 text-xs font-medium text-[#D4AF6A] hover:border-[#D4AF6A] disabled:opacity-50"
                     >
                       {h.featured ? 'Unfeature' : 'Feature'}
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        void saveHaircutDesign({ ...h, active: !h.active }).then(() =>
-                          refreshPublicData()
-                        )
-                      }
-                      className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-[#A7A7A7] hover:text-[#F5F5F5]"
+                      onClick={() => void handleToggleHaircutActive(h)}
+                      className="rounded-md border border-[#E8DFD1]/15 px-3 py-1.5 text-xs font-medium text-[#A89F91] hover:text-[#F5F1EA] disabled:opacity-50"
                     >
                       {h.active ? 'Hide' : 'Show'}
                     </button>
@@ -973,11 +1272,9 @@ export const AdminPortalPage: React.FC = () => {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() =>
-                          void deleteHaircutDesign(h.id).then(() => refreshPublicData())
-                        }
+                        onClick={() => void handleDeleteHaircut(h)}
                         aria-label={`Delete ${h.name}`}
-                        className="rounded-md border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/15"
+                        className="rounded-md border border-red-400/30 p-1.5 text-red-300 hover:bg-red-500/15 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -993,7 +1290,7 @@ export const AdminPortalPage: React.FC = () => {
         {tab === 'services' && (
           <section className="mt-8 space-y-6">
             <div className="flex items-center justify-between">
-              <p className="text-sm text-[#A7A7A7]">
+              <p className="text-sm text-[#A89F91]">
                 Configure INR (₹) pricing, session durations, and visibility for every studio service.
               </p>
               <button
@@ -1010,7 +1307,7 @@ export const AdminPortalPage: React.FC = () => {
                     sortOrder: services.length + 1,
                   })
                 }
-                className="inline-flex items-center gap-2 rounded-lg bg-[#C7A46A] px-4 py-2 text-xs font-semibold text-[#101010] hover:bg-[#D4B47E]"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Add Service
@@ -1021,42 +1318,40 @@ export const AdminPortalPage: React.FC = () => {
               {services.map((s) => (
                 <div
                   key={s.id}
-                  className="flex flex-col justify-between rounded-xl border border-white/10 bg-[#171717] p-5"
+                  className="flex flex-col justify-between rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-5"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-xs text-[#C7A46A]">{s.category}</p>
-                        <h3 className="mt-1 font-display text-xl font-semibold text-[#F5F5F5]">
+                        <p className="text-xs text-[#D4AF6A]">{s.category}</p>
+                        <h3 className="mt-1 font-display text-xl font-semibold text-[#F5F1EA]">
                           {s.name}
                         </h3>
                       </div>
-                      <span className="text-xs text-[#A7A7A7]">
+                      <span className="text-xs text-[#A89F91]">
                         {s.active ? 'Active' : 'Disabled'}
                       </span>
                     </div>
-                    <p className="mt-2 text-xs text-[#A7A7A7]">{s.description}</p>
-                    <p className="mt-3 font-mono text-sm tabular-nums text-[#F5F5F5]">
+                    <p className="mt-2 text-xs text-[#A89F91]">{s.description}</p>
+                    <p className="mt-3 font-mono text-sm tabular-nums text-[#F5F1EA]">
                       {s.priceInr != null ? `₹${s.priceInr}` : 'Price unset'} ·{' '}
                       {s.durationMinutes != null ? `${s.durationMinutes} mins` : 'Duration unset'}
                     </p>
                   </div>
 
-                  <div className="mt-4 flex gap-2 border-t border-white/10 pt-3">
+                  <div className="mt-4 flex gap-2 border-t border-[#E8DFD1]/10 pt-3">
                     <button
                       type="button"
                       onClick={() => setEditingService(s)}
-                      className="rounded-md border border-white/15 px-3 py-1.5 text-xs font-medium text-[#F5F5F5] hover:border-[#C7A46A]"
+                      className="rounded-md border border-[#E8DFD1]/15 px-3 py-1.5 text-xs font-medium text-[#F5F1EA] hover:border-[#D4AF6A]"
                     >
                       Edit Price &amp; Details
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        void deleteServiceItem(s.id).then(() => refreshPublicData())
-                      }
-                      className="rounded-md border border-red-400/30 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/15"
+                      onClick={() => void handleDeleteService(s)}
+                      className="rounded-md border border-red-400/30 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/15 disabled:opacity-50"
                     >
                       Delete
                     </button>
@@ -1070,13 +1365,13 @@ export const AdminPortalPage: React.FC = () => {
         {/* TAB 5: AVAILABILITY */}
         {tab === 'availability' && (
           <form onSubmit={handleSaveAvailability} className="mt-8 max-w-3xl space-y-6">
-            <div className="rounded-2xl border border-white/10 bg-[#171717] p-6 space-y-5">
-              <h2 className="font-display text-xl font-semibold text-[#F5F5F5]">
+            <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 space-y-5">
+              <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
                 Working Days, Hours &amp; Slot Duration
               </h2>
 
               <div>
-                <p className="text-xs font-medium text-[#A7A7A7]">Working Days</p>
+                <p className="text-xs font-medium text-[#A89F91]">Working Days</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {WEEKDAYS.map((day, idx) => {
                     const enabled = configDraft.workingDays.includes(idx);
@@ -1094,8 +1389,8 @@ export const AdminPortalPage: React.FC = () => {
                         }
                         className={`rounded-lg px-3.5 py-2 text-xs font-semibold ${
                           enabled
-                            ? 'bg-[#C7A46A] text-[#101010]'
-                            : 'border border-white/15 bg-[#101010] text-[#A7A7A7]'
+                            ? 'bg-[#D4AF6A] text-[#0C0B0A]'
+                            : 'border border-[#E8DFD1]/15 bg-[#0C0B0A] text-[#A89F91]'
                         }`}
                       >
                         {day}
@@ -1107,25 +1402,25 @@ export const AdminPortalPage: React.FC = () => {
 
               <div className="grid gap-4 sm:grid-cols-4">
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Opening Time</label>
+                  <label className="block text-xs text-[#A89F91]">Opening Time</label>
                   <input
                     type="time"
                     value={configDraft.openHour}
                     onChange={(e) => setConfigDraft({ ...configDraft, openHour: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs text-[#F5F5F5]"
+                    className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Closing Time</label>
+                  <label className="block text-xs text-[#A89F91]">Closing Time</label>
                   <input
                     type="time"
                     value={configDraft.closeHour}
                     onChange={(e) => setConfigDraft({ ...configDraft, closeHour: e.target.value })}
-                    className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs text-[#F5F5F5]"
+                    className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Slot Duration (min)</label>
+                  <label className="block text-xs text-[#A89F91]">Slot Duration (min)</label>
                   <input
                     type="number"
                     min={15}
@@ -1137,11 +1432,11 @@ export const AdminPortalPage: React.FC = () => {
                         slotDurationMinutes: Number(e.target.value) || 30,
                       })
                     }
-                    className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs text-[#F5F5F5]"
+                    className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Buffer Time (min)</label>
+                  <label className="block text-xs text-[#A89F91]">Buffer Time (min)</label>
                   <input
                     type="number"
                     min={0}
@@ -1153,31 +1448,31 @@ export const AdminPortalPage: React.FC = () => {
                         bufferMinutes: Number(e.target.value) || 0,
                       })
                     }
-                    className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs text-[#F5F5F5]"
+                    className="mt-1.5 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs text-[#F5F1EA]"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-6 border-t border-white/10 pt-4 text-xs">
-                <label className="flex items-center gap-2 text-[#F5F5F5]">
+              <div className="flex flex-wrap gap-6 border-t border-[#E8DFD1]/10 pt-4 text-xs">
+                <label className="flex items-center gap-2 text-[#F5F1EA]">
                   <input
                     type="checkbox"
                     checked={configDraft.requireAdminApproval}
                     onChange={(e) =>
                       setConfigDraft({ ...configDraft, requireAdminApproval: e.target.checked })
                     }
-                    className="accent-[#C7A46A]"
+                    className="accent-[#D4AF6A]"
                   />
                   Require Admin Approval (new bookings start as Pending)
                 </label>
-                <label className="flex items-center gap-2 text-[#F5F5F5]">
+                <label className="flex items-center gap-2 text-[#F5F1EA]">
                   <input
                     type="checkbox"
                     checked={configDraft.allowCustomerReschedule}
                     onChange={(e) =>
                       setConfigDraft({ ...configDraft, allowCustomerReschedule: e.target.checked })
                     }
-                    className="accent-[#C7A46A]"
+                    className="accent-[#D4AF6A]"
                   />
                   Allow Customer Cancel/Reschedule Requests
                 </label>
@@ -1185,27 +1480,36 @@ export const AdminPortalPage: React.FC = () => {
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
-              <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-                <h3 className="font-display text-lg font-semibold text-[#F5F5F5]">Barbers</h3>
+              <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                <h3 className="font-display text-lg font-semibold text-[#F5F1EA]">Barbers</h3>
                 <div className="mt-3 flex gap-2">
                   <input
                     type="text"
                     value={newBarberName}
                     onChange={(e) => setNewBarberName(e.target.value)}
                     placeholder="Add barber name..."
-                    className="flex-1 rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="flex-1 rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      if (!newBarberName.trim()) return;
+                      const trimmed = newBarberName.trim();
+                      if (trimmed.length < 2) {
+                        setErrorBanner('Barber name must be at least 2 characters.');
+                        return;
+                      }
+                      if (configDraft.barbers.includes(trimmed)) {
+                        setErrorBanner('That barber name is already in the list.');
+                        return;
+                      }
+                      setErrorBanner('');
                       setConfigDraft((prev) => ({
                         ...prev,
-                        barbers: [...prev.barbers, newBarberName.trim()],
+                        barbers: [...prev.barbers, trimmed],
                       }));
                       setNewBarberName('');
                     }}
-                    className="rounded-lg bg-[#C7A46A] px-3 py-2 text-xs font-semibold text-[#101010]"
+                    className="rounded-lg bg-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#0C0B0A]"
                   >
                     Add
                   </button>
@@ -1214,7 +1518,7 @@ export const AdminPortalPage: React.FC = () => {
                   {configDraft.barbers.map((barber, i) => (
                     <li
                       key={`${barber}-${i}`}
-                      className="flex items-center justify-between rounded-lg bg-[#101010] px-3 py-2"
+                      className="flex items-center justify-between rounded-lg bg-[#0C0B0A] px-3 py-2"
                     >
                       <span>{barber}</span>
                       {configDraft.barbers.length > 1 && (
@@ -1236,8 +1540,8 @@ export const AdminPortalPage: React.FC = () => {
                 </ul>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-                <h3 className="font-display text-lg font-semibold text-[#F5F5F5]">
+              <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                <h3 className="font-display text-lg font-semibold text-[#F5F1EA]">
                   Blocked Dates / Holidays
                 </h3>
                 <div className="mt-3 flex gap-2">
@@ -1245,7 +1549,7 @@ export const AdminPortalPage: React.FC = () => {
                     type="date"
                     value={newBlockedDate}
                     onChange={(e) => setNewBlockedDate(e.target.value)}
-                    className="flex-1 rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs text-[#F5F5F5]"
+                    className="flex-1 rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs text-[#F5F1EA]"
                   />
                   <button
                     type="button"
@@ -1257,19 +1561,19 @@ export const AdminPortalPage: React.FC = () => {
                       }));
                       setNewBlockedDate('');
                     }}
-                    className="rounded-lg bg-[#C7A46A] px-3 py-2 text-xs font-semibold text-[#101010]"
+                    className="rounded-lg bg-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#0C0B0A]"
                   >
                     Block
                   </button>
                 </div>
                 <ul className="mt-4 space-y-2 text-xs">
                   {configDraft.blockedDates.length === 0 ? (
-                    <li className="text-[#A7A7A7]">No holiday dates blocked.</li>
+                    <li className="text-[#A89F91]">No holiday dates blocked.</li>
                   ) : (
                     configDraft.blockedDates.map((d) => (
                       <li
                         key={d}
-                        className="flex items-center justify-between rounded-lg bg-[#101010] px-3 py-2 font-mono"
+                        className="flex items-center justify-between rounded-lg bg-[#0C0B0A] px-3 py-2 font-mono"
                       >
                         <span>{d}</span>
                         <button
@@ -1294,7 +1598,7 @@ export const AdminPortalPage: React.FC = () => {
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-[#C7A46A] px-6 py-3 text-sm font-semibold text-[#101010] hover:bg-[#D4B47E]"
+              className="rounded-lg bg-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
             >
               Save Availability Settings
             </button>
@@ -1307,24 +1611,24 @@ export const AdminPortalPage: React.FC = () => {
             {/* Business Info & About Story */}
             <form
               onSubmit={handleSaveContent}
-              className="rounded-2xl border border-white/10 bg-[#171717] p-6 space-y-5"
+              className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 space-y-5"
             >
-              <h2 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+              <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
                 Business Details, Story &amp; Contact Info
               </h2>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Tagline</label>
+                  <label className="block text-xs text-[#A89F91]">Tagline</label>
                   <input
                     type="text"
                     value={contentDraft.tagline}
                     onChange={(e) => setContentDraft({ ...contentDraft, tagline: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">
+                  <label className="block text-xs text-[#A89F91]">
                     Verified Founding Year (leave blank if unverified)
                   </label>
                   <input
@@ -1334,42 +1638,42 @@ export const AdminPortalPage: React.FC = () => {
                       setContentDraft({ ...contentDraft, foundingYear: e.target.value })
                     }
                     placeholder="e.g., 2021"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Hero Headline</label>
+                  <label className="block text-xs text-[#A89F91]">Hero Headline</label>
                   <input
                     type="text"
                     value={contentDraft.heroHeadline}
                     onChange={(e) =>
                       setContentDraft({ ...contentDraft, heroHeadline: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Studio Email</label>
+                  <label className="block text-xs text-[#A89F91]">Studio Email</label>
                   <input
                     type="email"
                     value={contentDraft.email}
                     onChange={(e) => setContentDraft({ ...contentDraft, email: e.target.value })}
                     placeholder="owner@srkdost.com"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Studio Address</label>
+                  <label className="block text-xs text-[#A89F91]">Studio Address</label>
                   <input
                     type="text"
                     value={contentDraft.address}
                     onChange={(e) => setContentDraft({ ...contentDraft, address: e.target.value })}
                     placeholder="Verified street address"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Opening Hours Display</label>
+                  <label className="block text-xs text-[#A89F91]">Opening Hours Display</label>
                   <input
                     type="text"
                     value={contentDraft.openingHoursDisplay}
@@ -1377,77 +1681,92 @@ export const AdminPortalPage: React.FC = () => {
                       setContentDraft({ ...contentDraft, openingHoursDisplay: e.target.value })
                     }
                     placeholder="e.g., Mon–Sun 10:00 AM – 8:00 PM"
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-[#A89F91]">
+                    Google Maps Embed URL (optional, must start with https://)
+                  </label>
+                  <input
+                    type="url"
+                    maxLength={500}
+                    value={contentDraft.mapEmbedUrl}
+                    onChange={(e) =>
+                      setContentDraft({ ...contentDraft, mapEmbedUrl: e.target.value })
+                    }
+                    placeholder="https://www.google.com/maps/embed?..."
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs text-[#A7A7A7]">About SRKDOST Story</label>
+                <label className="block text-xs text-[#A89F91]">About SRKDOST Story</label>
                 <textarea
                   rows={3}
                   value={contentDraft.aboutStory}
                   onChange={(e) => setContentDraft({ ...contentDraft, aboutStory: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                 />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Mission</label>
+                  <label className="block text-xs text-[#A89F91]">Mission</label>
                   <textarea
                     rows={3}
                     value={contentDraft.mission}
                     onChange={(e) => setContentDraft({ ...contentDraft, mission: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Vision</label>
+                  <label className="block text-xs text-[#A89F91]">Vision</label>
                   <textarea
                     rows={3}
                     value={contentDraft.vision}
                     onChange={(e) => setContentDraft({ ...contentDraft, vision: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#A7A7A7]">Philosophy</label>
+                  <label className="block text-xs text-[#A89F91]">Philosophy</label>
                   <textarea
                     rows={3}
                     value={contentDraft.philosophy}
                     onChange={(e) =>
                       setContentDraft({ ...contentDraft, philosophy: e.target.value })
                     }
-                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                    className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                   />
                 </div>
               </div>
 
               {/* Milestones Quick Add */}
-              <div className="border-t border-white/10 pt-4">
-                <p className="text-xs font-semibold text-[#F5F5F5]">Business Milestones</p>
+              <div className="border-t border-[#E8DFD1]/10 pt-4">
+                <p className="text-xs font-semibold text-[#F5F1EA]">Business Milestones</p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-4">
                   <input
                     type="text"
                     placeholder="Year"
                     value={newMilestone.year}
                     onChange={(e) => setNewMilestone({ ...newMilestone, year: e.target.value })}
-                    className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                   />
                   <input
                     type="text"
                     placeholder="Milestone title"
                     value={newMilestone.title}
                     onChange={(e) => setNewMilestone({ ...newMilestone, title: e.target.value })}
-                    className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                   />
                   <input
                     type="text"
                     placeholder="Detail"
                     value={newMilestone.detail}
                     onChange={(e) => setNewMilestone({ ...newMilestone, detail: e.target.value })}
-                    className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                   />
                   <button
                     type="button"
@@ -1459,7 +1778,7 @@ export const AdminPortalPage: React.FC = () => {
                       }));
                       setNewMilestone({ year: '', title: '', detail: '' });
                     }}
-                    className="rounded-lg border border-[#C7A46A] px-3 py-2 text-xs font-semibold text-[#C7A46A]"
+                    className="rounded-lg border border-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#D4AF6A]"
                   >
                     Add Milestone
                   </button>
@@ -1469,7 +1788,7 @@ export const AdminPortalPage: React.FC = () => {
                     {contentDraft.milestones.map((m, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center gap-2 rounded-lg bg-[#101010] px-3 py-1.5 text-xs"
+                        className="flex items-center gap-2 rounded-lg bg-[#0C0B0A] px-3 py-1.5 text-xs"
                       >
                         <span>
                           {m.year}: {m.title}
@@ -1493,22 +1812,22 @@ export const AdminPortalPage: React.FC = () => {
               </div>
 
               {/* Team Quick Add */}
-              <div className="border-t border-white/10 pt-4">
-                <p className="text-xs font-semibold text-[#F5F5F5]">Team Members</p>
+              <div className="border-t border-[#E8DFD1]/10 pt-4">
+                <p className="text-xs font-semibold text-[#F5F1EA]">Team Members</p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-4">
                   <input
                     type="text"
                     placeholder="Stylist name"
                     value={newTeamMember.name}
                     onChange={(e) => setNewTeamMember({ ...newTeamMember, name: e.target.value })}
-                    className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                   />
                   <input
                     type="text"
                     placeholder="Role"
                     value={newTeamMember.role}
                     onChange={(e) => setNewTeamMember({ ...newTeamMember, role: e.target.value })}
-                    className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                   />
                   <input
                     type="text"
@@ -1517,7 +1836,7 @@ export const AdminPortalPage: React.FC = () => {
                     onChange={(e) =>
                       setNewTeamMember({ ...newTeamMember, specialty: e.target.value })
                     }
-                    className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                   />
                   <button
                     type="button"
@@ -1529,7 +1848,7 @@ export const AdminPortalPage: React.FC = () => {
                       }));
                       setNewTeamMember({ name: '', role: '', specialty: '' });
                     }}
-                    className="rounded-lg border border-[#C7A46A] px-3 py-2 text-xs font-semibold text-[#C7A46A]"
+                    className="rounded-lg border border-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#D4AF6A]"
                   >
                     Add Member
                   </button>
@@ -1539,7 +1858,7 @@ export const AdminPortalPage: React.FC = () => {
                     {contentDraft.teamMembers.map((tm, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center gap-2 rounded-lg bg-[#101010] px-3 py-1.5 text-xs"
+                        className="flex items-center gap-2 rounded-lg bg-[#0C0B0A] px-3 py-1.5 text-xs"
                       >
                         <span>
                           {tm.name} ({tm.role})
@@ -1565,15 +1884,15 @@ export const AdminPortalPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-[#C7A46A] px-6 py-2.5 text-xs font-semibold text-[#101010] hover:bg-[#D4B47E]"
+                className="rounded-lg bg-[#D4AF6A] px-6 py-2.5 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
               >
                 Publish Content Changes
               </button>
             </form>
 
             {/* Reviews Manager */}
-            <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-              <h2 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+            <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
                 Verified Customer Reviews
               </h2>
               <form onSubmit={handleAddReview} className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -1582,19 +1901,19 @@ export const AdminPortalPage: React.FC = () => {
                   placeholder="Client name"
                   value={newReview.authorName}
                   onChange={(e) => setNewReview({ ...newReview, authorName: e.target.value })}
-                  className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
                   placeholder="Service / Style"
                   value={newReview.serviceLabel}
                   onChange={(e) => setNewReview({ ...newReview, serviceLabel: e.target.value })}
-                  className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 />
                 <select
                   value={newReview.rating}
                   onChange={(e) => setNewReview({ ...newReview, rating: Number(e.target.value) })}
-                  className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 >
                   {[5, 4, 3, 2, 1].map((r) => (
                     <option key={r} value={r}>
@@ -1605,7 +1924,7 @@ export const AdminPortalPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-lg bg-[#C7A46A] px-4 py-2 text-xs font-semibold text-[#101010]"
+                  className="rounded-lg bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#0C0B0A]"
                 >
                   Publish Review
                 </button>
@@ -1614,7 +1933,7 @@ export const AdminPortalPage: React.FC = () => {
                   placeholder="Genuine client feedback..."
                   value={newReview.comment}
                   onChange={(e) => setNewReview({ ...newReview, comment: e.target.value })}
-                  className="sm:col-span-4 rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="sm:col-span-4 rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 />
               </form>
 
@@ -1622,21 +1941,17 @@ export const AdminPortalPage: React.FC = () => {
                 {allReviews.map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between gap-4 rounded-lg bg-[#101010] px-4 py-3 text-xs"
+                    className="flex items-center justify-between gap-4 rounded-lg bg-[#0C0B0A] px-4 py-3 text-xs"
                   >
                     <div>
-                      <span className="font-semibold text-[#F5F5F5]">{r.authorName}</span> ({r.rating}★) —{' '}
-                      <span className="text-[#A7A7A7]">{r.comment}</span>
+                      <span className="font-semibold text-[#F5F1EA]">{r.authorName}</span> ({r.rating}★) —{' '}
+                      <span className="text-[#A89F91]">{r.comment}</span>
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        void deleteReviewEntry(r.id).then(() => {
-                          void loadAdminData();
-                          void refreshPublicData();
-                        })
-                      }
-                      className="text-red-300 hover:underline"
+                      disabled={busy}
+                      onClick={() => void handleDeleteReview(r)}
+                      className="text-red-300 hover:underline disabled:opacity-50"
                     >
                       Delete
                     </button>
@@ -1646,27 +1961,27 @@ export const AdminPortalPage: React.FC = () => {
             </div>
 
             {/* FAQ Manager */}
-            <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-              <h2 className="font-display text-2xl font-semibold text-[#F5F5F5]">FAQ Entries</h2>
+            <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">FAQ Entries</h2>
               <form onSubmit={handleAddFaq} className="mt-4 grid gap-3 sm:grid-cols-4">
                 <input
                   type="text"
                   placeholder="Question"
                   value={newFaq.question}
                   onChange={(e) => setNewFaq({ ...newFaq, question: e.target.value })}
-                  className="sm:col-span-2 rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="sm:col-span-2 rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 />
                 <input
                   type="text"
                   placeholder="Category"
                   value={newFaq.category}
                   onChange={(e) => setNewFaq({ ...newFaq, category: e.target.value })}
-                  className="rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 />
                 <button
                   type="submit"
                   disabled={busy}
-                  className="rounded-lg bg-[#C7A46A] px-4 py-2 text-xs font-semibold text-[#101010]"
+                  className="rounded-lg bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#0C0B0A]"
                 >
                   Add FAQ
                 </button>
@@ -1675,7 +1990,7 @@ export const AdminPortalPage: React.FC = () => {
                   placeholder="Answer"
                   value={newFaq.answer}
                   onChange={(e) => setNewFaq({ ...newFaq, answer: e.target.value })}
-                  className="sm:col-span-4 rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                  className="sm:col-span-4 rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
                 />
               </form>
 
@@ -1683,16 +1998,17 @@ export const AdminPortalPage: React.FC = () => {
                 {faqs.map((f) => (
                   <div
                     key={f.id}
-                    className="flex items-center justify-between gap-4 rounded-lg bg-[#101010] px-4 py-3 text-xs"
+                    className="flex items-center justify-between gap-4 rounded-lg bg-[#0C0B0A] px-4 py-3 text-xs"
                   >
                     <div>
-                      <p className="font-semibold text-[#F5F5F5]">{f.question}</p>
-                      <p className="mt-0.5 text-[#A7A7A7]">{f.answer}</p>
+                      <p className="font-semibold text-[#F5F1EA]">{f.question}</p>
+                      <p className="mt-0.5 text-[#A89F91]">{f.answer}</p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => void deleteFaqEntry(f.id).then(() => refreshPublicData())}
-                      className="text-red-300 hover:underline shrink-0"
+                      disabled={busy}
+                      onClick={() => void handleDeleteFaq(f)}
+                      className="text-red-300 hover:underline shrink-0 disabled:opacity-50"
                     >
                       Remove
                     </button>
@@ -1702,36 +2018,32 @@ export const AdminPortalPage: React.FC = () => {
             </div>
 
             {/* Contact Inbox */}
-            <div className="rounded-2xl border border-white/10 bg-[#171717] p-6">
-              <h2 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+            <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
                 Contact Enquiries ({messages.length})
               </h2>
               {messages.length === 0 ? (
-                <p className="mt-3 text-xs text-[#A7A7A7]">No contact form enquiries yet.</p>
+                <p className="mt-3 text-xs text-[#A89F91]">No contact form enquiries yet.</p>
               ) : (
                 <div className="mt-4 space-y-3">
                   {messages.map((m) => (
                     <div
                       key={m.id}
-                      className="flex flex-wrap items-start justify-between gap-4 rounded-lg bg-[#101010] p-4 text-xs"
+                      className="flex flex-wrap items-start justify-between gap-4 rounded-lg bg-[#0C0B0A] p-4 text-xs"
                     >
                       <div>
-                        <p className="font-semibold text-[#F5F5F5]">
-                          {m.subject} · <span className="text-[#C7A46A]">{m.name}</span> ({m.contactInfo})
+                        <p className="font-semibold text-[#F5F1EA]">
+                          {m.subject} · <span className="text-[#D4AF6A]">{m.name}</span> ({m.contactInfo})
                         </p>
-                        <p className="mt-1 text-[#A7A7A7]">{m.message}</p>
+                        <p className="mt-1 text-[#A89F91]">{m.message}</p>
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          void updateContactMessageStatus(
-                            m.id,
-                            m.status === 'Resolved' ? 'New' : 'Resolved'
-                          ).then(() => loadAdminData())
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-white/15 px-3 py-1.5 text-xs text-[#F5F5F5]"
+                        disabled={busy}
+                        onClick={() => void handleToggleMessageStatus(m)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E8DFD1]/15 px-3 py-1.5 text-xs text-[#F5F1EA] disabled:opacity-50"
                       >
-                        <Check className="h-3.5 w-3.5 text-[#C7A46A]" />
+                        <Check className="h-3.5 w-3.5 text-[#D4AF6A]" />
                         {m.status === 'Resolved' ? 'Resolved' : 'Mark Resolved'}
                       </button>
                     </div>
@@ -1739,25 +2051,88 @@ export const AdminPortalPage: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Admin Passcode & Security */}
+            <form
+              onSubmit={handleRotatePasscode}
+              className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 space-y-4"
+            >
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
+                  Admin Passcode Security
+                </h2>
+                <p className="mt-1 text-xs text-[#A89F91]">
+                  Update your studio admin passcode securely. Requires your current passcode and verified studio Google sign-in.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <input
+                  type="password"
+                  required
+                  value={passcodeRotate.currentPasscode}
+                  onChange={(e) =>
+                    setPasscodeRotate({ ...passcodeRotate, currentPasscode: e.target.value })
+                  }
+                  placeholder="Current passcode"
+                  autoComplete="current-password"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={passcodeRotate.newPasscode}
+                  onChange={(e) =>
+                    setPasscodeRotate({ ...passcodeRotate, newPasscode: e.target.value })
+                  }
+                  placeholder="New passcode (min 8 chars)"
+                  autoComplete="new-password"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={passcodeRotate.confirmNewPasscode}
+                  onChange={(e) =>
+                    setPasscodeRotate({ ...passcodeRotate, confirmNewPasscode: e.target.value })
+                  }
+                  placeholder="Confirm new passcode"
+                  autoComplete="new-password"
+                  className="rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={rotatingPasscode}
+                className="rounded-lg bg-[#D4AF6A] px-5 py-2 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585] disabled:opacity-50"
+              >
+                {rotatingPasscode ? 'Updating Passcode...' : 'Update Admin Passcode'}
+              </button>
+            </form>
           </section>
         )}
       </div>
 
       {/* Edit Haircut Modal */}
       {editingHaircut && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+        <div
+          onClick={() => setEditingHaircut(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveHaircut}
-            className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#171717] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-xl font-semibold text-[#F5F5F5]">
+              <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">
                 Edit Haircut Design
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingHaircut(null)}
-                className="text-[#A7A7A7] hover:text-[#F5F5F5]"
+                className="text-[#A89F91] hover:text-[#F5F1EA]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1765,17 +2140,17 @@ export const AdminPortalPage: React.FC = () => {
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-xs text-[#A7A7A7]">Name *</label>
+                <label className="block text-xs text-[#A89F91]">Name *</label>
                 <input
                   type="text"
                   required
                   value={editingHaircut.name}
                   onChange={(e) => setEditingHaircut({ ...editingHaircut, name: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#A7A7A7]">Category *</label>
+                <label className="block text-xs text-[#A89F91]">Category *</label>
                 <select
                   value={editingHaircut.category}
                   onChange={(e) =>
@@ -1784,7 +2159,7 @@ export const AdminPortalPage: React.FC = () => {
                       category: e.target.value as HaircutCategory,
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -1794,7 +2169,7 @@ export const AdminPortalPage: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs text-[#A7A7A7]">Suitable Hair Type *</label>
+                <label className="block text-xs text-[#A89F91]">Suitable Hair Type *</label>
                 <input
                   type="text"
                   required
@@ -1802,11 +2177,11 @@ export const AdminPortalPage: React.FC = () => {
                   onChange={(e) =>
                     setEditingHaircut({ ...editingHaircut, hairType: e.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#A7A7A7]">Maintenance Level</label>
+                <label className="block text-xs text-[#A89F91]">Maintenance Level</label>
                 <select
                   value={editingHaircut.maintenanceLevel}
                   onChange={(e) =>
@@ -1815,7 +2190,7 @@ export const AdminPortalPage: React.FC = () => {
                       maintenanceLevel: e.target.value as MaintenanceLevel,
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
                 >
                   <option value="Low">Low</option>
                   <option value="Medium">Medium</option>
@@ -1825,7 +2200,7 @@ export const AdminPortalPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs text-[#A7A7A7]">Description *</label>
+              <label className="block text-xs text-[#A89F91]">Description *</label>
               <textarea
                 rows={3}
                 required
@@ -1833,21 +2208,22 @@ export const AdminPortalPage: React.FC = () => {
                 onChange={(e) =>
                   setEditingHaircut({ ...editingHaircut, description: e.target.value })
                 }
-                className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-[#A7A7A7]">
+              <label className="block text-xs text-[#A89F91]">
                 Upload Haircut Photo (auto-compressed) or Image URL
               </label>
               <div className="mt-1.5 flex items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#C7A46A]/60 px-3 py-2 text-xs font-semibold text-[#C7A46A] hover:bg-[#C7A46A]/10">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#D4AF6A]/60 px-3 py-2 text-xs font-semibold text-[#D4AF6A] hover:bg-[#D4AF6A]/10">
                   <Upload className="h-3.5 w-3.5" />
-                  Upload Photo
+                  {uploadingPhoto ? 'Uploading Photo...' : 'Upload Photo'}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploadingPhoto}
                     onChange={handleHaircutPhotoUpload}
                     className="hidden"
                   />
@@ -1879,7 +2255,7 @@ export const AdminPortalPage: React.FC = () => {
                   })
                 }
                 placeholder="https://... or uploaded image data"
-                className="mt-2 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs text-[#F5F5F5]"
+                className="mt-2 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
               />
             </div>
 
@@ -1887,14 +2263,14 @@ export const AdminPortalPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingHaircut(null)}
-                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-[#A7A7A7]"
+                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs text-[#A89F91]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-[#C7A46A] px-5 py-2 text-xs font-semibold text-[#101010]"
+                className="rounded-lg bg-[#D4AF6A] px-5 py-2 text-xs font-semibold text-[#0C0B0A]"
               >
                 Save Design
               </button>
@@ -1905,24 +2281,39 @@ export const AdminPortalPage: React.FC = () => {
 
       {/* Edit Service Modal */}
       {editingService && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+        <div
+          onClick={() => setEditingService(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveService}
-            className="w-full max-w-md rounded-2xl border border-white/15 bg-[#171717] p-6 space-y-4"
+            className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4"
           >
-            <h3 className="font-display text-xl font-semibold text-[#F5F5F5]">Edit Service</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">Edit Service</h3>
+              <button
+                type="button"
+                onClick={() => setEditingService(null)}
+                aria-label="Close service editor"
+                className="text-[#A89F91] hover:text-[#F5F1EA]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
             <div>
-              <label className="block text-xs text-[#A7A7A7]">Service Name *</label>
+              <label className="block text-xs text-[#A89F91]">Service Name *</label>
               <input
                 type="text"
                 required
+                maxLength={100}
                 value={editingService.name}
                 onChange={(e) => setEditingService({ ...editingService, name: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#A7A7A7]">Category</label>
+              <label className="block text-xs text-[#A89F91]">Category</label>
               <select
                 value={editingService.category}
                 onChange={(e) =>
@@ -1931,7 +2322,7 @@ export const AdminPortalPage: React.FC = () => {
                     category: e.target.value as ServiceCategory,
                   })
                 }
-                className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
               >
                 {SERVICE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -1942,38 +2333,50 @@ export const AdminPortalPage: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-[#A7A7A7]">Price (INR ₹)</label>
+                <label className="block text-xs text-[#A89F91]">Price (INR ₹)</label>
                 <input
                   type="number"
                   min={0}
+                  max={100000}
                   value={editingService.priceInr ?? ''}
-                  onChange={(e) =>
-                    setEditingService({
-                      ...editingService,
-                      priceInr: e.target.value === '' ? null : Number(e.target.value),
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '') {
+                      setEditingService({ ...editingService, priceInr: null });
+                    } else {
+                      const num = Number(val);
+                      if (Number.isFinite(num)) {
+                        setEditingService({ ...editingService, priceInr: num });
+                      }
+                    }
+                  }}
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#A7A7A7]">Duration (mins)</label>
+                <label className="block text-xs text-[#A89F91]">Duration (mins)</label>
                 <input
                   type="number"
                   min={5}
+                  max={360}
                   value={editingService.durationMinutes ?? ''}
-                  onChange={(e) =>
-                    setEditingService({
-                      ...editingService,
-                      durationMinutes: e.target.value === '' ? null : Number(e.target.value),
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '') {
+                      setEditingService({ ...editingService, durationMinutes: null });
+                    } else {
+                      const num = Number(val);
+                      if (Number.isFinite(num)) {
+                        setEditingService({ ...editingService, durationMinutes: num });
+                      }
+                    }
+                  }}
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs text-[#A7A7A7]">Description *</label>
+              <label className="block text-xs text-[#A89F91]">Description *</label>
               <textarea
                 rows={3}
                 required
@@ -1981,7 +2384,7 @@ export const AdminPortalPage: React.FC = () => {
                 onChange={(e) =>
                   setEditingService({ ...editingService, description: e.target.value })
                 }
-                className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 text-xs"
+                className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs"
               />
             </div>
             <label className="flex items-center gap-2 text-xs">
@@ -1991,7 +2394,7 @@ export const AdminPortalPage: React.FC = () => {
                 onChange={(e) =>
                   setEditingService({ ...editingService, active: e.target.checked })
                 }
-                className="accent-[#C7A46A]"
+                className="accent-[#D4AF6A]"
               />
               Service Enabled
             </label>
@@ -1999,14 +2402,14 @@ export const AdminPortalPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEditingService(null)}
-                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-[#A7A7A7]"
+                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs text-[#A89F91]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-[#C7A46A] px-5 py-2 text-xs font-semibold text-[#101010]"
+                className="rounded-lg bg-[#D4AF6A] px-5 py-2 text-xs font-semibold text-[#0C0B0A]"
               >
                 Save Service
               </button>
@@ -2017,49 +2420,80 @@ export const AdminPortalPage: React.FC = () => {
 
       {/* Reschedule Modal */}
       {rescheduleTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+        <div
+          onClick={() => setRescheduleTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleConfirmReschedule}
-            className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#171717] p-6 space-y-4"
+            className="w-full max-w-sm rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4"
           >
-            <h3 className="font-display text-xl font-semibold text-[#F5F5F5]">
-              Reschedule {rescheduleTarget.bookingCode}
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">
+                Reschedule {rescheduleTarget.bookingCode}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                aria-label="Close reschedule modal"
+                className="text-[#A89F91] hover:text-[#F5F1EA]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
             <div>
-              <label className="block text-xs text-[#A7A7A7]">New Date</label>
+              <label className="block text-xs text-[#A89F91]">New Date</label>
               <input
                 type="date"
                 required
+                min={localTodayIsoDate()}
                 value={rescheduleDate}
                 onChange={(e) => setRescheduleDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs"
+                className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#A7A7A7]">New Time (HH:MM)</label>
+              <label className="block text-xs text-[#A89F91]">New Time (HH:MM)</label>
               <div className="mt-1 flex items-center gap-2">
-                <Clock className="h-4 w-4 text-[#C7A46A]" />
+                <Clock className="h-4 w-4 text-[#D4AF6A]" />
                 <input
                   type="time"
                   required
                   value={rescheduleTime}
                   onChange={(e) => setRescheduleTime(e.target.value)}
-                  className="w-full rounded-lg border border-white/15 bg-[#101010] px-3 py-2 font-mono text-xs"
+                  className="w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 font-mono text-xs"
                 />
               </div>
             </div>
+            {config.barbers.length > 0 && (
+              <div>
+                <label className="block text-xs text-[#A89F91]">Barber</label>
+                <select
+                  value={rescheduleBarber}
+                  onChange={(e) => setRescheduleBarber(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#E8DFD1]/15 bg-[#0C0B0A] px-3 py-2 text-xs text-[#F5F1EA]"
+                >
+                  {config.barbers.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="flex justify-end gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setRescheduleTarget(null)}
-                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-[#A7A7A7]"
+                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs text-[#A89F91]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-[#C7A46A] px-5 py-2 text-xs font-semibold text-[#101010]"
+                className="rounded-lg bg-[#D4AF6A] px-5 py-2 text-xs font-semibold text-[#0C0B0A]"
               >
                 Save New Time
               </button>
@@ -2067,6 +2501,68 @@ export const AdminPortalPage: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirm && (
+        <div
+          onClick={() => !busy && setDeleteConfirm(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-confirm-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-red-400/30 bg-[#141210] p-6 space-y-4"
+          >
+            <h3 id="delete-confirm-title" className="font-display text-xl font-semibold text-[#F5F1EA]">
+              {deleteConfirm.title}
+            </h3>
+            <p className="text-xs leading-relaxed text-[#A89F91]">{deleteConfirm.detail}</p>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteConfirm(null)}
+                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs text-[#A89F91] hover:text-[#F5F1EA]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await deleteConfirm.action();
+                    setDeleteConfirm(null);
+                  } catch (err) {
+                    setErrorBanner(getFriendlyErrorMessage(err, 'Delete operation failed.'));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="rounded-lg bg-red-500/90 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                {busy ? 'Deleting...' : deleteConfirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 };
+
+export const AdminPortalPage: React.FC = () => (
+  <>
+    <SeoHead
+      title="Admin Portal | SRKDOST Barber Studio"
+      description="Private studio management portal for SRKDOST Barber Studio."
+      canonicalPath="/admin"
+      noindex
+    />
+    <AdminPortalInner />
+  </>
+);
+
