@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import { StudioProvider } from './context/StudioContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
@@ -52,35 +53,37 @@ const RouteFallback = () => (
 export default function App() {
   return (
     <ErrorBoundary>
-      <StudioProvider>
-        <BrowserRouter>
-          <ScrollToTop />
-          <div className="flex min-h-screen flex-col bg-[#0C0B0A] text-[#F5F1EA]">
-            <Navbar />
-            <div className="flex-1">
-              <Suspense fallback={<RouteFallback />}>
-                <Routes>
-                  <Route path="/" element={<HomePage />} />
-                  <Route path="/haircuts" element={<HaircutsPage />} />
-                  <Route path="/haircuts/:styleId" element={<HaircutsPage />} />
-                  <Route path="/book" element={<BookingPage />} />
-                  <Route path="/services" element={<ServicesPage />} />
-                  <Route path="/about" element={<AboutPage />} />
-                  <Route path="/faq" element={<FaqPage />} />
-                  <Route path="/contact" element={<ContactPage />} />
-                  <Route path="/admin" element={<AdminPortalPage />} />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Routes>
+      <MotionConfig reducedMotion="user">
+        <StudioProvider>
+          <BrowserRouter>
+            <ScrollToTop />
+            <div className="flex min-h-screen flex-col bg-[#0C0B0A] text-[#F5F1EA]">
+              <Navbar />
+              <div className="flex-1">
+                <Suspense fallback={<RouteFallback />}>
+                  <Routes>
+                    <Route path="/" element={<HomePage />} />
+                    <Route path="/haircuts" element={<HaircutsPage />} />
+                    <Route path="/haircuts/:styleId" element={<HaircutsPage />} />
+                    <Route path="/book" element={<BookingPage />} />
+                    <Route path="/services" element={<ServicesPage />} />
+                    <Route path="/about" element={<AboutPage />} />
+                    <Route path="/faq" element={<FaqPage />} />
+                    <Route path="/contact" element={<ContactPage />} />
+                    <Route path="/admin" element={<AdminPortalPage />} />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Routes>
+                </Suspense>
+              </div>
+              <Footer />
+              <Suspense fallback={null}>
+                <AiAssistantWidget />
               </Suspense>
+              <WhatsAppButton />
             </div>
-            <Footer />
-            <Suspense fallback={null}>
-              <AiAssistantWidget />
-            </Suspense>
-            <WhatsAppButton />
-          </div>
-        </BrowserRouter>
-      </StudioProvider>
+          </BrowserRouter>
+        </StudioProvider>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useStudio } from '../context/StudioContext';
+import { Reveal } from './MotionPrimitives';
 
 export const Footer: React.FC = () => {
   const { content } = useStudio();
@@ -8,7 +9,7 @@ export const Footer: React.FC = () => {
 
   return (
     <footer className="border-t border-[#E8DFD1]/10 bg-[#080706] text-[#A89F91]">
-      <div className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 lg:px-8">
+      <Reveal y={14} className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-10 md:grid-cols-4">
           <div className="md:col-span-2">
             <Link
@@ -28,22 +29,22 @@ export const Footer: React.FC = () => {
             </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/haircuts" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/haircuts" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   70 Haircut Designs
                 </Link>
               </li>
               <li>
-                <Link to="/services" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/services" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   Services &amp; Pricing
                 </Link>
               </li>
               <li>
-                <Link to="/book" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/book" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   Book Appointment
                 </Link>
               </li>
               <li>
-                <Link to="/about" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/about" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   About SRKDOST
                 </Link>
               </li>
@@ -56,17 +57,17 @@ export const Footer: React.FC = () => {
             </h2>
             <ul className="mt-4 space-y-2.5 text-sm">
               <li>
-                <Link to="/faq" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/faq" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   Frequently Asked Questions
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/contact" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   Contact Studio
                 </Link>
               </li>
               <li>
-                <Link to="/admin" rel="nofollow" className="hover:text-[#D4AF6A] transition-colors">
+                <Link to="/admin" rel="nofollow" className="inline-block hover:translate-x-0.5 hover:text-[#D4AF6A] transition-all">
                   Admin Portal
                 </Link>
               </li>
@@ -93,7 +94,7 @@ export const Footer: React.FC = () => {
             Need a quick answer? Tap the WhatsApp icon or open the AI Barber Assistant.
           </p>
         </div>
-      </div>
+      </Reveal>
     </footer>
   );
 };

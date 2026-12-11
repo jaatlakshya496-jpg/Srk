@@ -1184,13 +1184,33 @@ app.post('/api/contact/notify', async (req, res) => {
 
 function resolvePublicOrigin(req: Request): string {
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  if (forwardedHost) {
-    const scheme = forwardedHost.startsWith('localhost') || forwardedHost.startsWith('127.0.0.1') ? 'http' : forwardedProto || 'https';
+  const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(forwardedHost);
+
+  if (forwardedHost && !isLocalHost) {
+    const scheme = forwardedProto === 'http' ? 'https' : forwardedProto || 'https';
     return `${scheme}://${forwardedHost}`;
   }
-  return configured || `http://localhost:${PORT}`;
+  if (configured) {
+    return configured;
+  }
+  if (forwardedHost) {
+    return `http://${forwardedHost}`;
+  }
+  return `http://localhost:${PORT}`;
+}
+
+function slugifyHaircutName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 
 function loadCanonicalHaircutSlugs(): string[] {
@@ -1198,18 +1218,78 @@ function loadCanonicalHaircutSlugs(): string[] {
     const catalogPath = path.resolve(__dirname, 'src', 'data', 'haircutsCatalog.ts');
     const source = fs.readFileSync(catalogPath, 'utf8');
     const matches = [...source.matchAll(/name:\s*'([^']+)'/g)];
-    return matches.map((m) =>
-      m[1]
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-    );
+    return matches.map((m) => slugifyHaircutName(m[1])).filter(Boolean);
   } catch {
     return [];
   }
 }
 
 const CANONICAL_HAIRCUT_SLUGS = loadCanonicalHaircutSlugs();
+
+async function getSitemapHaircutSlugs(): Promise<string[]> {
+  const canonicalSet = new Set(CANONICAL_HAIRCUT_SLUGS);
+
+  try {
+    if (adminDb) {
+      const snap = await adminDb.collection('haircuts').get();
+      if (!snap.empty) {
+        const activeSlugs = new Set<string>(CANONICAL_HAIRCUT_SLUGS);
+        snap.docs.forEach((docSnap) => {
+          const data = docSnap.data() as { name?: string; active?: boolean };
+          const slug = data.name ? slugifyHaircutName(data.name) : slugifyHaircutName(docSnap.id);
+          if (!slug) return;
+          if (data.active === false) {
+            activeSlugs.delete(slug);
+          } else {
+            activeSlugs.add(slug);
+          }
+        });
+        return Array.from(activeSlugs);
+      }
+    } else if (appletFirebaseConfig.projectId) {
+      const dbId = encodeURIComponent(appletFirebaseConfig.firestoreDatabaseId || '(default)');
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1200);
+      try {
+        const firestoreRes = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(appletFirebaseConfig.projectId)}/databases/${dbId}/documents/haircuts?pageSize=200`,
+          { signal: controller.signal }
+        );
+        if (firestoreRes.ok) {
+          const payload = (await firestoreRes.json()) as {
+            documents?: Array<{
+              name?: string;
+              fields?: {
+                name?: { stringValue?: string };
+                active?: { booleanValue?: boolean };
+              };
+            }>;
+          };
+          if (Array.isArray(payload.documents) && payload.documents.length > 0) {
+            for (const docItem of payload.documents) {
+              const rawName =
+                docItem.fields?.name?.stringValue ||
+                (docItem.name ? docItem.name.split('/').pop() || '' : '');
+              const slug = slugifyHaircutName(rawName);
+              if (!slug) continue;
+              if (docItem.fields?.active?.booleanValue === false) {
+                canonicalSet.delete(slug);
+              } else {
+                canonicalSet.add(slug);
+              }
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  } catch {
+    // Fall back to canonical catalog slugs cleanly
+  }
+
+  return Array.from(canonicalSet);
+}
 
 function escapeXml(value: string): string {
   return value
@@ -1222,7 +1302,7 @@ function escapeXml(value: string): string {
 
 app.get('/robots.txt', (req, res) => {
   const origin = resolvePublicOrigin(req);
-  res.type('text/plain');
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.send(
     [
@@ -1237,7 +1317,7 @@ app.get('/robots.txt', (req, res) => {
   );
 });
 
-app.get('/sitemap.xml', (req, res) => {
+app.get('/sitemap.xml', async (req, res) => {
   const origin = resolvePublicOrigin(req);
   const today = new Date().toISOString().slice(0, 10);
   const coreRoutes = [
@@ -1250,7 +1330,8 @@ app.get('/sitemap.xml', (req, res) => {
     { path: '/contact', changefreq: 'monthly', priority: '0.7' },
   ];
 
-  const haircutEntries = CANONICAL_HAIRCUT_SLUGS.map((slug) => ({
+  const haircutSlugs = await getSitemapHaircutSlugs();
+  const haircutEntries = haircutSlugs.map((slug) => ({
     path: `/haircuts/${encodeURIComponent(slug)}`,
     changefreq: 'monthly',
     priority: '0.6',
@@ -1263,7 +1344,7 @@ app.get('/sitemap.xml', (req, res) => {
     )
     .join('\n');
 
-  res.type('application/xml');
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.send(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
@@ -1286,7 +1367,7 @@ function isKnownAppRoute(reqPath: string): boolean {
   if (KNOWN_PUBLIC_SPA_PATHS.has(clean)) return true;
   if (clean.startsWith('/haircuts/')) {
     const slug = decodeURIComponent(clean.slice('/haircuts/'.length));
-    return CANONICAL_HAIRCUT_SLUGS.includes(slug) || /^haircut-\d{2,3}$/i.test(slug);
+    return CANONICAL_HAIRCUT_SLUGS.includes(slug) || /^[a-z0-9-]+$/i.test(slug);
   }
   return false;
 }

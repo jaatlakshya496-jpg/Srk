@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CheckCircle2, Clock, Mail, MapPin, MessageCircle } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
 import { getFriendlyErrorMessage } from '../lib/firebase';
 import { submitContactMessage } from '../lib/studioApi';
 import { getWhatsAppUrl } from '../components/WhatsAppButton';
 import { SeoHead } from '../components/SeoHead';
+import { PageEnter, Reveal, STUDIO_EASE } from '../components/MotionPrimitives';
 
 export const ContactPage: React.FC = () => {
   const { content } = useStudio();
+  const prefersReducedMotion = useReducedMotion();
   const [name, setName] = useState('');
   const [contactInfo, setContactInfo] = useState('');
   const [subject, setSubject] = useState('');
@@ -58,7 +61,7 @@ export const ContactPage: React.FC = () => {
           { name: 'Contact', path: '/contact' },
         ]}
       />
-      <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+      <PageEnter className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
             Get in Touch
@@ -78,8 +81,16 @@ export const ContactPage: React.FC = () => {
               Send an Enquiry
             </h2>
 
+            <AnimatePresence mode="wait">
             {submitted ? (
-              <div className="mt-6 rounded-xl border border-[#D4AF6A]/40 bg-[#0C0B0A] p-6">
+              <motion.div
+                key="contact-submitted"
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.28, ease: STUDIO_EASE }}
+                className="mt-6 rounded-xl border border-[#D4AF6A]/40 bg-[#0C0B0A] p-6"
+              >
                 <div className="flex items-center gap-3 text-[#D4AF6A]">
                   <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
                   <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">
@@ -97,13 +108,21 @@ export const ContactPage: React.FC = () => {
                     setSubmitted(false);
                     setEmailSent(false);
                   }}
-                  className="mt-4 rounded-lg border border-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#D4AF6A] hover:bg-[#D4AF6A] hover:text-[#0C0B0A]"
+                  className="mt-4 rounded-lg border border-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#D4AF6A] transition-colors hover:bg-[#D4AF6A] hover:text-[#0C0B0A]"
                 >
                   Send Another Message
                 </button>
-              </div>
+              </motion.div>
             ) : (
-              <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+              <motion.form
+                key="contact-form"
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                onSubmit={handleSubmit}
+                className="mt-6 space-y-4"
+              >
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="contact-name" className="block text-xs font-medium text-[#A89F91]">
@@ -174,16 +193,17 @@ export const ContactPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585] disabled:opacity-60"
+                  className="rounded-lg bg-[#D4AF6A] px-6 py-3 text-sm font-semibold text-[#0C0B0A] transition-colors hover:bg-[#E5C585] disabled:opacity-60"
                 >
                   {submitting ? 'Sending...' : 'Send Message'}
                 </button>
-              </form>
+              </motion.form>
             )}
+            </AnimatePresence>
           </div>
 
           {/* Studio Details (Strictly non-fabricated) */}
-          <aside className="space-y-6 lg:col-span-5">
+          <Reveal delay={0.08} className="space-y-6 lg:col-span-5">
             <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 sm:p-8 space-y-6">
               <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
                 Studio Information
@@ -249,9 +269,9 @@ export const ContactPage: React.FC = () => {
                 />
               </div>
             )}
-          </aside>
+          </Reveal>
         </div>
-      </div>
+      </PageEnter>
     </main>
   );
 };

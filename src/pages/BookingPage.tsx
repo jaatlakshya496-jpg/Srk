@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { CalendarCheck2, CheckCircle2, Clock, Search, AlertCircle } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
 import { getFriendlyErrorMessage } from '../lib/firebase';
 import { SeoHead } from '../components/SeoHead';
+import { PageEnter, STUDIO_EASE } from '../components/MotionPrimitives';
 import {
   computeTimeSlotsForDate,
   createAtomicBooking,
@@ -24,6 +26,7 @@ function todayIsoDate(): string {
 export const BookingPage: React.FC = () => {
   const { haircuts, services, config } = useStudio();
   const [searchParams] = useSearchParams();
+  const prefersReducedMotion = useReducedMotion();
 
   const activeServices = useMemo(() => services.filter((s) => s.active), [services]);
   const activeHaircuts = useMemo(() => haircuts.filter((h) => h.active), [haircuts]);
@@ -62,8 +65,19 @@ export const BookingPage: React.FC = () => {
     const serviceParam = searchParams.get('service');
     const codeParam = searchParams.get('code');
 
-    if (styleParam && activeHaircuts.some((h) => h.id === styleParam)) {
-      setSelectedHaircutId(styleParam);
+    const matchedStyle = styleParam
+      ? activeHaircuts.find(
+          (h) =>
+            h.id === styleParam ||
+            h.name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '') === styleParam
+        )
+      : undefined;
+
+    if (matchedStyle) {
+      setSelectedHaircutId(matchedStyle.id);
     } else if (!selectedHaircutId && activeHaircuts.length > 0) {
       setSelectedHaircutId(activeHaircuts[0].id);
     }
@@ -281,7 +295,7 @@ export const BookingPage: React.FC = () => {
           { name: 'Book Appointment', path: '/book' },
         ]}
       />
-      <div className="mx-auto max-w-[1100px] px-4 sm:px-6 lg:px-8">
+      <PageEnter className="mx-auto max-w-[1100px] px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-4 border-b border-[#E8DFD1]/10 pb-6 sm:flex-row sm:items-end">
           <div>
             <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
@@ -296,26 +310,48 @@ export const BookingPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setMode('book')}
-              className={`rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-                mode === 'book' ? 'bg-[#D4AF6A] text-[#0C0B0A]' : 'text-[#A89F91] hover:text-[#F5F1EA]'
+              className={`relative rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
+                mode === 'book' ? 'text-[#0C0B0A]' : 'text-[#A89F91] hover:text-[#F5F1EA]'
               }`}
             >
-              New Appointment
+              {mode === 'book' && (
+                <motion.span
+                  layoutId="booking-mode-pill"
+                  transition={{ duration: 0.22, ease: STUDIO_EASE }}
+                  className="absolute inset-0 rounded-md bg-[#D4AF6A]"
+                />
+              )}
+              <span className="relative z-10">New Appointment</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('lookup')}
-              className={`rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-                mode === 'lookup' ? 'bg-[#D4AF6A] text-[#0C0B0A]' : 'text-[#A89F91] hover:text-[#F5F1EA]'
+              className={`relative rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
+                mode === 'lookup' ? 'text-[#0C0B0A]' : 'text-[#A89F91] hover:text-[#F5F1EA]'
               }`}
             >
-              View Booking Details
+              {mode === 'lookup' && (
+                <motion.span
+                  layoutId="booking-mode-pill"
+                  transition={{ duration: 0.22, ease: STUDIO_EASE }}
+                  className="absolute inset-0 rounded-md bg-[#D4AF6A]"
+                />
+              )}
+              <span className="relative z-10">View Booking Details</span>
             </button>
           </div>
         </div>
 
+        <AnimatePresence mode="wait">
         {mode === 'lookup' ? (
-          <section className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 sm:p-8">
+          <motion.section
+            key="lookup-panel"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: STUDIO_EASE }}
+            className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 sm:p-8"
+          >
             <h2 className="font-display text-2xl font-semibold text-[#F5F1EA]">
               Check Booking Status
             </h2>
@@ -436,9 +472,16 @@ export const BookingPage: React.FC = () => {
                   )}
               </div>
             )}
-          </section>
+          </motion.section>
         ) : confirmedReceipt ? (
-          <section className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#D4AF6A]/40 bg-[#141210] p-8">
+          <motion.section
+            key="receipt-panel"
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
+            transition={{ duration: 0.3, ease: STUDIO_EASE }}
+            className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#D4AF6A]/40 bg-[#141210] p-8 shadow-2xl"
+          >
             <div className="flex items-center gap-3 text-[#D4AF6A]">
               {confirmedReceipt.status === 'Confirmed' ? (
                 <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
@@ -518,9 +561,17 @@ export const BookingPage: React.FC = () => {
                 Back to Home
               </Link>
             </div>
-          </section>
+          </motion.section>
         ) : (
-          <form onSubmit={handleBookingSubmit} className="mt-10 grid gap-8 lg:grid-cols-12">
+          <motion.form
+            key="booking-form"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: STUDIO_EASE }}
+            onSubmit={handleBookingSubmit}
+            className="mt-10 grid gap-8 lg:grid-cols-12"
+          >
             {/* Form Fields */}
             <div className="space-y-6 lg:col-span-7">
               <div className="rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
@@ -663,9 +714,11 @@ export const BookingPage: React.FC = () => {
                       {openSlots.map((slot) => {
                         const isSelected = selectedTimeSlot === slot.time;
                         return (
-                          <button
+                          <motion.button
                             key={slot.time}
                             type="button"
+                            whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                            whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
                             onClick={() => setSelectedTimeSlot(slot.time)}
                             className={`flex items-center justify-center gap-1.5 rounded-lg border py-2.5 font-mono text-xs font-semibold tabular-nums transition-colors ${
                               isSelected
@@ -675,7 +728,7 @@ export const BookingPage: React.FC = () => {
                           >
                             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                             {slot.time}
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
@@ -758,7 +811,11 @@ export const BookingPage: React.FC = () => {
                   disabled={submitting || !selectedTimeSlot}
                   className="mt-6 w-full rounded-lg bg-[#D4AF6A] px-6 py-3.5 text-sm font-semibold text-[#0C0B0A] transition-colors hover:bg-[#E5C585] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {submitting ? 'Confirming Reservation...' : 'Confirm Booking'}
+                  {submitting
+                    ? 'Confirming Reservation...'
+                    : !selectedTimeSlot
+                    ? 'Select a Time Slot to Continue'
+                    : 'Confirm Booking'}
                 </button>
 
                 <p className="mt-3 text-center text-xs text-[#A89F91]">
@@ -768,9 +825,10 @@ export const BookingPage: React.FC = () => {
                 </p>
               </div>
             </aside>
-          </form>
+          </motion.form>
         )}
-      </div>
+        </AnimatePresence>
+      </PageEnter>
     </main>
   );
 };

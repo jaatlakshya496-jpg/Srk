@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { STUDIO_MEDIA } from '../data/haircutsCatalog';
 import { useStudio } from '../context/StudioContext';
 import { SeoHead } from '../components/SeoHead';
+import { PageEnter, Reveal, StaggerGrid, StaggerItem } from '../components/MotionPrimitives';
 
 export const AboutPage: React.FC = () => {
   const { content } = useStudio();
@@ -19,7 +20,7 @@ export const AboutPage: React.FC = () => {
           { name: 'About', path: '/about' },
         ]}
       />
-      <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+      <PageEnter className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
         <div className="grid items-stretch gap-10 lg:grid-cols-12">
           <div className="lg:col-span-6">
             <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
@@ -43,22 +44,22 @@ export const AboutPage: React.FC = () => {
             <div className="mt-8 flex flex-wrap gap-4">
               <Link
                 to="/book"
-                className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF6A] px-5 py-3 text-sm font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
+                className="group inline-flex items-center gap-2 rounded-lg bg-[#D4AF6A] px-5 py-3 text-sm font-semibold text-[#0C0B0A] transition-all hover:-translate-y-0.5 hover:bg-[#E5C585]"
               >
                 Book Appointment
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
               </Link>
               <Link
                 to="/haircuts"
-                className="inline-flex items-center gap-2 rounded-lg border border-[#E8DFD1]/15 px-5 py-3 text-sm font-semibold text-[#F5F1EA] hover:border-[#D4AF6A]"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#E8DFD1]/15 px-5 py-3 text-sm font-semibold text-[#F5F1EA] transition-all hover:-translate-y-0.5 hover:border-[#D4AF6A]"
               >
                 Explore 70 Styles
               </Link>
             </div>
           </div>
 
-          <div className="lg:col-span-6">
-            <div className="h-full overflow-hidden rounded-2xl border border-[#E8DFD1]/10 bg-[#141210]">
+          <Reveal delay={0.08} className="lg:col-span-6">
+            <div className="group h-full overflow-hidden rounded-2xl border border-[#E8DFD1]/10 bg-[#141210]">
               <picture>
                 <source srcSet={STUDIO_MEDIA.aboutTools.replace(/\.jpg$/i, '.webp')} type="image/webp" />
                 <img
@@ -71,80 +72,94 @@ export const AboutPage: React.FC = () => {
                   loading="eager"
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="h-80 w-full object-cover lg:h-full"
+                  className="h-80 w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] lg:h-full"
                 />
               </picture>
             </div>
-          </div>
+          </Reveal>
         </div>
 
         {/* Mission, Vision, Philosophy */}
-        <section className="mt-16 grid gap-6 border-t border-[#E8DFD1]/10 pt-12 md:grid-cols-3">
-          <div className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
-            <p className="font-mono text-xs text-[#D4AF6A]">01. Mission</p>
-            <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA]">Our Mission</h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">{content.mission}</p>
-          </div>
-          <div className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
-            <p className="font-mono text-xs text-[#D4AF6A]">02. Vision</p>
-            <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA]">Our Vision</h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">{content.vision}</p>
-          </div>
-          <div className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
-            <p className="font-mono text-xs text-[#D4AF6A]">03. Craft</p>
-            <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA]">
-              Grooming Philosophy
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">{content.philosophy}</p>
-          </div>
-        </section>
+        <StaggerGrid className="mt-16 grid gap-6 border-t border-[#E8DFD1]/10 pt-12 md:grid-cols-3">
+          <StaggerItem className="h-full">
+            <div className="studio-card-hover h-full rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <p className="font-mono text-xs text-[#D4AF6A]">01. Mission</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA]">Our Mission</h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">{content.mission}</p>
+            </div>
+          </StaggerItem>
+          <StaggerItem className="h-full">
+            <div className="studio-card-hover h-full rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <p className="font-mono text-xs text-[#D4AF6A]">02. Vision</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA]">Our Vision</h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">{content.vision}</p>
+            </div>
+          </StaggerItem>
+          <StaggerItem className="h-full">
+            <div className="studio-card-hover h-full rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+              <p className="font-mono text-xs text-[#D4AF6A]">03. Craft</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold text-[#F5F1EA]">
+                Grooming Philosophy
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-[#A89F91]">{content.philosophy}</p>
+            </div>
+          </StaggerItem>
+        </StaggerGrid>
 
         {/* Milestones */}
         <section className="mt-16 border-t border-[#E8DFD1]/10 pt-12">
-          <h2 className="font-display text-3xl font-semibold text-[#F5F1EA]">
-            Studio Journey &amp; Milestones
-          </h2>
+          <Reveal>
+            <h2 className="font-display text-3xl font-semibold text-[#F5F1EA]">
+              Studio Journey &amp; Milestones
+            </h2>
+          </Reveal>
           {content.milestones.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+            <Reveal delay={0.06} className="mt-6 rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
               <p className="text-sm text-[#A89F91]">
                 No verified studio milestones have been published yet. The studio owner can add authentic journey milestones directly from the Admin Portal under Content Management.
               </p>
-            </div>
+            </Reveal>
           ) : (
-            <div className="mt-8 grid gap-6 md:grid-cols-3">
+            <StaggerGrid className="mt-8 grid gap-6 md:grid-cols-3">
               {content.milestones.map((m, idx) => (
-                <div key={idx} className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
-                  <p className="font-mono text-sm font-semibold text-[#D4AF6A]">{m.year}</p>
-                  <h3 className="mt-2 font-display text-xl font-semibold text-[#F5F1EA]">
-                    {m.title}
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#A89F91]">{m.detail}</p>
-                </div>
+                <StaggerItem key={idx} className="h-full">
+                  <div className="studio-card-hover h-full rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                    <p className="font-mono text-sm font-semibold text-[#D4AF6A]">{m.year}</p>
+                    <h3 className="mt-2 font-display text-xl font-semibold text-[#F5F1EA]">
+                      {m.title}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-[#A89F91]">{m.detail}</p>
+                  </div>
+                </StaggerItem>
               ))}
-            </div>
+            </StaggerGrid>
           )}
         </section>
 
         {/* Team Section (only when provided) */}
         {content.teamMembers.length > 0 && (
           <section className="mt-16 border-t border-[#E8DFD1]/10 pt-12">
-            <h2 className="font-display text-3xl font-semibold text-[#F5F1EA]">
-              Meet the Barbers
-            </h2>
-            <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <Reveal>
+              <h2 className="font-display text-3xl font-semibold text-[#F5F1EA]">
+                Meet the Barbers
+              </h2>
+            </Reveal>
+            <StaggerGrid className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {content.teamMembers.map((member, idx) => (
-                <div key={idx} className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
-                  <p className="text-xs font-medium text-[#D4AF6A]">{member.role}</p>
-                  <h3 className="mt-1.5 font-display text-xl font-semibold text-[#F5F1EA]">
-                    {member.name}
-                  </h3>
-                  <p className="mt-2 text-sm text-[#A89F91]">{member.specialty}</p>
-                </div>
+                <StaggerItem key={idx} className="h-full">
+                  <div className="studio-card-hover h-full rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-6">
+                    <p className="text-xs font-medium text-[#D4AF6A]">{member.role}</p>
+                    <h3 className="mt-1.5 font-display text-xl font-semibold text-[#F5F1EA]">
+                      {member.name}
+                    </h3>
+                    <p className="mt-2 text-sm text-[#A89F91]">{member.specialty}</p>
+                  </div>
+                </StaggerItem>
               ))}
-            </div>
+            </StaggerGrid>
           </section>
         )}
-      </div>
+      </PageEnter>
     </main>
   );
 };

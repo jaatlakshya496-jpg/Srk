@@ -10,7 +10,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useStudio } from '../context/StudioContext';
+import { PageEnter, STUDIO_EASE } from '../components/MotionPrimitives';
 import { SeoHead } from '../components/SeoHead';
 import { getFriendlyErrorMessage, uploadHaircutImageToStorage } from '../lib/firebase';
 import {
@@ -131,6 +133,7 @@ const AdminPortalInner: React.FC = () => {
     refreshPublicData,
   } = useStudio();
 
+  const shouldReduce = useReducedMotion();
   const [tab, setTab] = useState<AdminTab>('dashboard');
   const [passcodeMode, setPasscodeMode] = useState<'loading' | 'unclaimed' | 'claimed' | 'env'>('loading');
   const [adminBearerToken, setAdminBearerToken] = useState<string | null>(null);
@@ -398,7 +401,7 @@ const AdminPortalInner: React.FC = () => {
 
   if (!adminBearerToken) {
     return (
-      <main className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
+      <PageEnter className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
         <div className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-8">
           <Shield className="mx-auto h-10 w-10 text-[#D4AF6A]" aria-hidden="true" />
           <h1 className="mt-4 text-center font-display text-3xl font-bold text-[#F5F1EA]">
@@ -461,7 +464,7 @@ const AdminPortalInner: React.FC = () => {
             </button>
           </form>
         </div>
-      </main>
+      </PageEnter>
     );
   }
 
@@ -482,7 +485,7 @@ const AdminPortalInner: React.FC = () => {
     };
 
     return (
-      <main className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
+      <PageEnter className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
         <div className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-8 text-center">
           <Shield className="mx-auto h-10 w-10 text-[#D4AF6A]" aria-hidden="true" />
           <h1 className="mt-4 font-display text-3xl font-bold text-[#F5F1EA]">
@@ -512,13 +515,13 @@ const AdminPortalInner: React.FC = () => {
             Lock Admin Login
           </button>
         </div>
-      </main>
+      </PageEnter>
     );
   }
 
   if (!isAdmin) {
     return (
-      <main className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
+      <PageEnter className="flex min-h-[80vh] items-center justify-center bg-[#0C0B0A] px-4 py-16">
         <div className="w-full max-w-md rounded-2xl border border-red-400/30 bg-[#141210] p-8 text-center">
           <Shield className="mx-auto h-10 w-10 text-red-400" aria-hidden="true" />
           <h1 className="mt-4 font-display text-2xl font-bold text-[#F5F1EA]">
@@ -536,7 +539,7 @@ const AdminPortalInner: React.FC = () => {
             Sign Out
           </button>
         </div>
-      </main>
+      </PageEnter>
     );
   }
 
@@ -892,7 +895,7 @@ const AdminPortalInner: React.FC = () => {
   };
 
   return (
-    <main className="min-h-screen bg-[#0C0B0A] py-10 text-[#F5F1EA]">
+    <PageEnter className="min-h-screen bg-[#0C0B0A] py-10 text-[#F5F1EA]">
       <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8">
         {/* Admin Header */}
         <div className="flex flex-col justify-between gap-4 border-b border-[#E8DFD1]/10 pb-6 sm:flex-row sm:items-center">
@@ -908,7 +911,7 @@ const AdminPortalInner: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleAdminLogout()}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] hover:border-[#D4AF6A] self-start sm:self-auto"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] transition-colors hover:border-[#D4AF6A] self-start sm:self-auto"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Logout
@@ -931,31 +934,59 @@ const AdminPortalInner: React.FC = () => {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`relative overflow-hidden rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 tab === t.id
-                  ? 'bg-[#D4AF6A] text-[#0C0B0A]'
+                  ? 'text-[#0C0B0A]'
                   : 'border border-[#E8DFD1]/10 bg-[#141210] text-[#A89F91] hover:text-[#F5F1EA]'
               }`}
             >
-              {t.label}
+              {tab === t.id && (
+                <motion.span
+                  layoutId="admin-active-tab"
+                  transition={shouldReduce ? { duration: 0 } : { duration: 0.28, ease: STUDIO_EASE }}
+                  className="absolute inset-0 bg-[#D4AF6A]"
+                />
+              )}
+              <span className="relative z-10">{t.label}</span>
             </button>
           ))}
         </div>
 
-        {statusBanner && (
-          <div className="mt-4 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300">
-            {statusBanner}
-          </div>
-        )}
-        {errorBanner && (
-          <div className="mt-4 rounded-lg border border-red-400/40 bg-red-500/10 px-4 py-3 text-xs text-red-300">
-            {errorBanner}
-          </div>
-        )}
+        <AnimatePresence>
+          {statusBanner && (
+            <motion.div
+              initial={shouldReduce ? false : { opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: STUDIO_EASE }}
+              className="mt-4 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300"
+            >
+              {statusBanner}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {errorBanner && (
+            <motion.div
+              initial={shouldReduce ? false : { opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: STUDIO_EASE }}
+              className="mt-4 rounded-lg border border-red-400/40 bg-red-500/10 px-4 py-3 text-xs text-red-300"
+            >
+              {errorBanner}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* TAB 1: DASHBOARD */}
         {tab === 'dashboard' && (
-          <section className="mt-8 space-y-8">
+          <motion.section
+            initial={shouldReduce ? false : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, ease: STUDIO_EASE }}
+            className="mt-8 space-y-8"
+          >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
               {[
                 { label: 'Total Bookings', value: kpis.total },
@@ -964,16 +995,23 @@ const AdminPortalInner: React.FC = () => {
                 { label: 'Confirmed', value: kpis.confirmed },
                 { label: 'Completed', value: kpis.completed },
                 { label: 'Cancelled / Rejected', value: kpis.cancelled },
-              ].map((stat) => (
-                <div
+              ].map((stat, idx) => (
+                <motion.div
                   key={stat.label}
-                  className="rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-5"
+                  initial={shouldReduce ? false : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: shouldReduce ? 0 : 0.32,
+                    delay: shouldReduce ? 0 : idx * 0.04,
+                    ease: STUDIO_EASE,
+                  }}
+                  className="studio-card-hover rounded-xl border border-[#E8DFD1]/10 bg-[#141210] p-5"
                 >
                   <p className="text-xs text-[#A89F91]">{stat.label}</p>
                   <p className="mt-2 font-mono text-3xl font-semibold tabular-nums text-[#F5F1EA]">
                     {stat.value}
                   </p>
-                </div>
+                </motion.div>
               ))}
             </div>
 
@@ -1016,7 +1054,7 @@ const AdminPortalInner: React.FC = () => {
                 </div>
               )}
             </div>
-          </section>
+          </motion.section>
         )}
 
         {/* TAB 2: BOOKINGS */}
@@ -1554,14 +1592,22 @@ const AdminPortalInner: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!newBlockedDate || configDraft.blockedDates.includes(newBlockedDate)) return;
+                      if (!newBlockedDate) {
+                        setErrorBanner('Select a date to block first.');
+                        return;
+                      }
+                      if (configDraft.blockedDates.includes(newBlockedDate)) {
+                        setErrorBanner(`${newBlockedDate} is already in blocked dates.`);
+                        return;
+                      }
+                      setErrorBanner('');
                       setConfigDraft((prev) => ({
                         ...prev,
                         blockedDates: [...prev.blockedDates, newBlockedDate].sort(),
                       }));
                       setNewBlockedDate('');
                     }}
-                    className="rounded-lg bg-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#0C0B0A]"
+                    className="rounded-lg bg-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
                   >
                     Block
                   </button>
@@ -1771,14 +1817,25 @@ const AdminPortalInner: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!newMilestone.year || !newMilestone.title) return;
+                      if (!newMilestone.year.trim() || !newMilestone.title.trim()) {
+                        setErrorBanner('Enter both milestone year and title before adding.');
+                        return;
+                      }
+                      setErrorBanner('');
                       setContentDraft((prev) => ({
                         ...prev,
-                        milestones: [...prev.milestones, newMilestone],
+                        milestones: [
+                          ...prev.milestones,
+                          {
+                            year: newMilestone.year.trim(),
+                            title: newMilestone.title.trim(),
+                            detail: newMilestone.detail.trim(),
+                          },
+                        ],
                       }));
                       setNewMilestone({ year: '', title: '', detail: '' });
                     }}
-                    className="rounded-lg border border-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#D4AF6A]"
+                    className="rounded-lg border border-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#D4AF6A] hover:bg-[#D4AF6A]/10"
                   >
                     Add Milestone
                   </button>
@@ -1841,14 +1898,25 @@ const AdminPortalInner: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!newTeamMember.name || !newTeamMember.role) return;
+                      if (!newTeamMember.name.trim() || !newTeamMember.role.trim()) {
+                        setErrorBanner('Enter both stylist name and role before adding.');
+                        return;
+                      }
+                      setErrorBanner('');
                       setContentDraft((prev) => ({
                         ...prev,
-                        teamMembers: [...prev.teamMembers, newTeamMember],
+                        teamMembers: [
+                          ...prev.teamMembers,
+                          {
+                            name: newTeamMember.name.trim(),
+                            role: newTeamMember.role.trim(),
+                            specialty: newTeamMember.specialty.trim(),
+                          },
+                        ],
                       }));
                       setNewTeamMember({ name: '', role: '', specialty: '' });
                     }}
-                    className="rounded-lg border border-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#D4AF6A]"
+                    className="rounded-lg border border-[#D4AF6A] px-3 py-2 text-xs font-semibold text-[#D4AF6A] hover:bg-[#D4AF6A]/10"
                   >
                     Add Member
                   </button>
@@ -2115,16 +2183,25 @@ const AdminPortalInner: React.FC = () => {
       </div>
 
       {/* Edit Haircut Modal */}
-      {editingHaircut && (
-        <div
-          onClick={() => setEditingHaircut(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveHaircut}
-            className="w-full max-w-lg rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+      <AnimatePresence>
+        {editingHaircut && (
+          <motion.div
+            initial={shouldReduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: STUDIO_EASE }}
+            onClick={() => setEditingHaircut(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           >
+            <motion.form
+              initial={shouldReduce ? false : { opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.24, ease: STUDIO_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleSaveHaircut}
+              className="w-full max-w-lg rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">
                 Edit Haircut Design
@@ -2275,21 +2352,31 @@ const AdminPortalInner: React.FC = () => {
                 Save Design
               </button>
             </div>
-          </form>
-        </div>
-      )}
+          </motion.form>
+        </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Edit Service Modal */}
-      {editingService && (
-        <div
-          onClick={() => setEditingService(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveService}
-            className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4"
+      <AnimatePresence>
+        {editingService && (
+          <motion.div
+            initial={shouldReduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: STUDIO_EASE }}
+            onClick={() => setEditingService(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           >
+            <motion.form
+              initial={shouldReduce ? false : { opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.24, ease: STUDIO_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleSaveService}
+              className="w-full max-w-md rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4"
+            >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">Edit Service</h3>
               <button
@@ -2414,21 +2501,31 @@ const AdminPortalInner: React.FC = () => {
                 Save Service
               </button>
             </div>
-          </form>
-        </div>
-      )}
+          </motion.form>
+        </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Reschedule Modal */}
-      {rescheduleTarget && (
-        <div
-          onClick={() => setRescheduleTarget(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleConfirmReschedule}
-            className="w-full max-w-sm rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4"
+      <AnimatePresence>
+        {rescheduleTarget && (
+          <motion.div
+            initial={shouldReduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: STUDIO_EASE }}
+            onClick={() => setRescheduleTarget(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           >
+            <motion.form
+              initial={shouldReduce ? false : { opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.24, ease: STUDIO_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleConfirmReschedule}
+              className="w-full max-w-sm rounded-2xl border border-[#E8DFD1]/15 bg-[#141210] p-6 space-y-4"
+            >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-xl font-semibold text-[#F5F1EA]">
                 Reschedule {rescheduleTarget.bookingCode}
@@ -2498,59 +2595,70 @@ const AdminPortalInner: React.FC = () => {
                 Save New Time
               </button>
             </div>
-          </form>
-        </div>
-      )}
+          </motion.form>
+        </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div
-          onClick={() => !busy && setDeleteConfirm(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-confirm-title"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl border border-red-400/30 bg-[#141210] p-6 space-y-4"
+      <AnimatePresence>
+        {deleteConfirm && (
+          <motion.div
+            initial={shouldReduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: STUDIO_EASE }}
+            onClick={() => !busy && setDeleteConfirm(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-confirm-title"
           >
-            <h3 id="delete-confirm-title" className="font-display text-xl font-semibold text-[#F5F1EA]">
-              {deleteConfirm.title}
-            </h3>
-            <p className="text-xs leading-relaxed text-[#A89F91]">{deleteConfirm.detail}</p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDeleteConfirm(null)}
-                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs text-[#A89F91] hover:text-[#F5F1EA]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await deleteConfirm.action();
-                    setDeleteConfirm(null);
-                  } catch (err) {
-                    setErrorBanner(getFriendlyErrorMessage(err, 'Delete operation failed.'));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="rounded-lg bg-red-500/90 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
-              >
-                {busy ? 'Deleting...' : deleteConfirm.confirmLabel}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </main>
+            <motion.div
+              initial={shouldReduce ? false : { opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 6 }}
+              transition={{ duration: 0.24, ease: STUDIO_EASE }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl border border-red-400/30 bg-[#141210] p-6 space-y-4"
+            >
+              <h3 id="delete-confirm-title" className="font-display text-xl font-semibold text-[#F5F1EA]">
+                {deleteConfirm.title}
+              </h3>
+              <p className="text-xs leading-relaxed text-[#A89F91]">{deleteConfirm.detail}</p>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setDeleteConfirm(null)}
+                  className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs text-[#A89F91] hover:text-[#F5F1EA]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await deleteConfirm.action();
+                      setDeleteConfirm(null);
+                    } catch (err) {
+                      setErrorBanner(getFriendlyErrorMessage(err, 'Delete operation failed.'));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="rounded-lg bg-red-500/90 px-4 py-2 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+                >
+                  {busy ? 'Deleting...' : deleteConfirm.confirmLabel}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </PageEnter>
   );
 };
 

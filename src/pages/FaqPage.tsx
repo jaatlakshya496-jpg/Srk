@@ -1,13 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDown, Search } from 'lucide-react';
 import { useStudio } from '../context/StudioContext';
 import { SeoHead } from '../components/SeoHead';
+import { PageEnter, Reveal, STUDIO_EASE } from '../components/MotionPrimitives';
 
 export const FaqPage: React.FC = () => {
   const { faqs } = useStudio();
   const [searchTerm, setSearchTerm] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   const activeFaqs = useMemo(() => faqs.filter((f) => f.active), [faqs]);
 
@@ -50,7 +53,7 @@ export const FaqPage: React.FC = () => {
         ]}
         extraSchemas={activeFaqs.length > 0 ? [faqSchema] : undefined}
       />
-      <div className="mx-auto max-w-[900px] px-4 sm:px-6 lg:px-8">
+      <PageEnter className="mx-auto max-w-[900px] px-4 sm:px-6 lg:px-8">
         <p className="text-xs font-semibold tracking-[0.2em] text-[#D4AF6A] uppercase">
           Help Center
         </p>
@@ -82,12 +85,17 @@ export const FaqPage: React.FC = () => {
               No FAQ entries match “{searchTerm}”. Try another keyword or open the AI Barber Assistant.
             </div>
           ) : (
-            filteredFaqs.map((faq) => {
+            filteredFaqs.map((faq, idx) => {
               const isOpen = openId === faq.id;
               return (
-                <div
+                <motion.div
                   key={faq.id}
-                  className="overflow-hidden rounded-xl border border-[#E8DFD1]/10 bg-[#141210]"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, delay: idx * 0.03, ease: STUDIO_EASE }}
+                  className={`overflow-hidden rounded-xl border transition-colors ${
+                    isOpen ? 'border-[#D4AF6A]/40 bg-[#161411]' : 'border-[#E8DFD1]/10 bg-[#141210]'
+                  }`}
                 >
                   <button
                     type="button"
@@ -110,46 +118,58 @@ export const FaqPage: React.FC = () => {
                       aria-hidden="true"
                     />
                   </button>
-                  {isOpen && (
-                    <div className="border-t border-[#E8DFD1]/10 px-6 py-4 text-sm leading-relaxed text-[#A89F91]">
-                      {faq.answer}
-                    </div>
-                  )}
-                </div>
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={prefersReducedMotion ? undefined : { opacity: 0, height: 0 }}
+                        transition={{ duration: 0.24, ease: STUDIO_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <div className="border-t border-[#E8DFD1]/10 px-6 py-4 text-sm leading-relaxed text-[#A89F91]">
+                          {faq.answer}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
               );
             })
           )}
         </div>
 
-        <section className="mt-12 rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 sm:p-8">
-          <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
-            Still Have a Question?
-          </h2>
-          <p className="mt-2 text-sm text-[#A89F91]">
-            Explore our 70-style lookbook, send an enquiry directly to our team, or book your chair online.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-3">
-            <Link
-              to="/book"
-              className="rounded-lg bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#0C0B0A] hover:bg-[#E5C585]"
-            >
-              Book Appointment
-            </Link>
-            <Link
-              to="/haircuts"
-              className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] hover:border-[#D4AF6A]"
-            >
-              Browse 70 Haircuts
-            </Link>
-            <Link
-              to="/contact"
-              className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] hover:border-[#D4AF6A]"
-            >
-              Contact Studio
-            </Link>
-          </div>
-        </section>
-      </div>
+        <Reveal>
+          <section className="mt-12 rounded-2xl border border-[#E8DFD1]/10 bg-[#141210] p-6 sm:p-8">
+            <h2 className="font-display text-xl font-semibold text-[#F5F1EA]">
+              Still Have a Question?
+            </h2>
+            <p className="mt-2 text-sm text-[#A89F91]">
+              Explore our 70-style lookbook, send an enquiry directly to our team, or book your chair online.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Link
+                to="/book"
+                className="rounded-lg bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#0C0B0A] transition-colors hover:bg-[#E5C585]"
+              >
+                Book Appointment
+              </Link>
+              <Link
+                to="/haircuts"
+                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] transition-colors hover:border-[#D4AF6A]"
+              >
+                Browse 70 Haircuts
+              </Link>
+              <Link
+                to="/contact"
+                className="rounded-lg border border-[#E8DFD1]/15 px-4 py-2 text-xs font-semibold text-[#F5F1EA] transition-colors hover:border-[#D4AF6A]"
+              >
+                Contact Studio
+              </Link>
+            </div>
+          </section>
+        </Reveal>
+      </PageEnter>
     </main>
   );
 };
